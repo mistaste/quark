@@ -1,0 +1,27 @@
+# Rust build outputs
+**/target/
+# Generated packages and logs
+/dist/
+/build/
+*.log
+.DS_Store
+Thumbs.db
+# Local editor and credentials
+.idea/
+.vscode/
+.env
+.env.*
+!.env.example
+*.p12
+*.pfx
+*.key
+*.pem
+*.mobileprovision
+*.certSigningRequest
+*.jks
+*.keystore
+# Local fixtures and large generated test archives
+/fixtures/generated/
+/artifacts/
+
+/benchmark-results/

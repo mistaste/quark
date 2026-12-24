@@ -1,0 +1,19 @@
+[package]
+name = "quark-bench"
+version = "0.1.0"
+edition = "2021"
+rust-version.workspace = true
+publish = false
+license.workspace = true
+default-run = "quark-bench"
+
+[features]
+extraction-profile = ["dep:quark-core", "quark-core/extraction-profile"]
+extraction-lanes = ["dep:quark-core"]
+
+[dependencies]
+quark-core = { path = "../quark-core", optional = true }
+quark-app = { path = "../quark-app" }
+quark-formats = { path = "../quark-formats" }
+rawzip = "=0.5.3"
+tempfile = "3"

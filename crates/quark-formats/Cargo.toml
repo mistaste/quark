@@ -1,0 +1,41 @@
+[package]
+name = "quark-formats"
+version = "0.1.0"
+edition = "2021"
+rust-version.workspace = true
+publish = false
+license.workspace = true
+
+[features]
+# Opt-in evaluation only; the default writer and reader are unchanged.
+experimental-zlib-writer = ["dep:zlib-rs"]
+# Explicit opt-in while the new format adapter is independently validated.
+zstd-streams = ["dep:zstd"]
+
+[dependencies]
+# MIT. Already used in the measured ZIP64 experiment; positioned IO, raw paths.
+rawzip = "=0.5.3"
+# MIT/Apache-2.0; the already-locked IEEE CRC implementation selects native hardware at runtime.
+crc32fast = "=1.5.6"
+# MIT/Apache-2.0; Rust backend (miniz_oxide) keeps the engine portable.
+flate2 = { version = "1.1", default-features = false, features = ["rust_backend"] }
+# MIT/Apache-2.0; bounded raw DEFLATE for Balanced files above 64 KiB.
+sirocco = "=0.4.2"
+# Zlib-licensed, already locked. The optional writer does not change flate2 features.
+zlib-rs = { version = "=0.6.10", optional = true, default-features = false, features = ["std"] }
+
+# MIT/Apache-2.0; conservative normalization of writer path-conflict keys.
+unicode-normalization = "0.1"
+# Exact audited wrapper; use bundled reference codec, no legacy/dictionaries/MT.
+zstd = { version = "=0.14.6", default-features = false, features = ["vendored"], optional = true }
+
+[target.'cfg(unix)'.dependencies]
+# MIT/Apache-2.0; open untrusted input without blocking on a swapped FIFO.
+rustix = { version = "1.1", features = ["fs"] }
+
+[target.'cfg(windows)'.dependencies]
+# MIT/Unlicense; stable safe Windows file identity via handle information.
+same-file = "1.0.6"
+
+[dev-dependencies]
+tempfile = "3"

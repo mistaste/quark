@@ -1,0 +1,27 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/quark-formats",
+    "crates/quark-core",
+    "crates/quark-index",
+    "crates/quark-app",
+    "crates/quark-cli",
+    "crates/quark-ui",
+    "crates/quark-desktop",
+    "crates/quark-bench",
+]
+exclude = ["experiments/index-probe"]
+default-members = [
+    "crates/quark-formats",
+    "crates/quark-core",
+    "crates/quark-index",
+    "crates/quark-app",
+    "crates/quark-cli",
+    "crates/quark-ui",
+    "crates/quark-desktop",
+    "crates/quark-bench",
+]
+
+[workspace.package]
+rust-version = "1.89"
+license = "GPL-3.0-only"

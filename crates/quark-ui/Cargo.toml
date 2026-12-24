@@ -1,0 +1,24 @@
+[package]
+name = "quark-ui"
+version = "0.1.0"
+edition = "2021"
+rust-version.workspace = true
+publish = false
+license.workspace = true
+
+[features]
+default = []
+desktop = ["dep:gpui", "dep:url"]
+
+[dependencies]
+gpui = { version = "=0.2.2", optional = true }
+url = { version = "2.5", optional = true }
+
+[[bin]]
+name = "quark-ui-probe"
+path = "src/bin/probe.rs"
+required-features = ["desktop"]
+
+[lints.rust]
+# GPUI actions expand inventory macros that also check this upstream target value.
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(target_os, values("qnx"))'] }

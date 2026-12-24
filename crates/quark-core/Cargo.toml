@@ -1,0 +1,29 @@
+[package]
+name = "quark-core"
+version = "0.1.0"
+edition = "2021"
+rust-version.workspace = true
+publish = false
+license.workspace = true
+
+[features]
+extraction-profile = []
+
+[dependencies]
+getrandom = "=0.3.4"
+unicode-normalization = "=0.1.24"
+unicode-casefold = "=0.2.0"
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "=0.61.2", features = [
+  "Wdk_Foundation", "Wdk_Storage_FileSystem",
+  "Win32_Foundation", "Win32_Storage_FileSystem",
+  "Win32_System_IO", "Win32_System_Threading",
+  "Win32_Security", "Win32_Security_Authorization"
+] }
+
+[dev-dependencies]
+tempfile = "=3.27.0"
