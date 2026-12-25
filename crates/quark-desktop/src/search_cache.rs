@@ -2,12 +2,44 @@
 //! No archive reads, file operations, persistent state, or validation shortcuts.
 use super::*;
 use std::{
+    collections::BTreeMap,
     mem::size_of,
     sync::atomic::{AtomicBool, Ordering},
 };
 
 const CHECKPOINT_LIMIT: usize = 4096;
 const WAIT: Duration = Duration::from_millis(5);
+// Modeled retained capacities only: excludes transient opens, jobs, allocator
+// overhead and OS resources. At most one extra open is allowed in flight.
+const RETAINED_SESSION_BYTES: usize = 768 * 1024 * 1024;
+
+#[derive(Clone)]
+pub(super) enum RetainedSession {
+    Zip(Arc<Session>),
+    Additional(Arc<quark_app::format_session::FormatSession>),
+}
+impl RetainedSession {
+    fn retained_bytes(&self) -> usize {
+        match self {
+            Self::Zip(s) => s.retained_bytes(),
+            Self::Additional(s) => s.retained_bytes(),
+        }
+    }
+    fn same(&self, other: &Self) -> bool {
+        match (self, other) {
+            (Self::Zip(a), Self::Zip(b)) => Arc::ptr_eq(a, b),
+            (Self::Additional(a), Self::Additional(b)) => Arc::ptr_eq(a, b),
+            _ => false,
+        }
+    }
+}
+
+struct RetainedArchive {
+    session: RetainedSession,
+    max_path: usize,
+    unsupported_entries: usize,
+    retained_bytes: usize,
+}
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 struct SearchToken {
@@ -18,7 +50,8 @@ struct SearchToken {
 
 #[derive(Default)]
 pub(super) struct ActiveState {
-    archive: Option<(SessionId, Arc<Session>)>,
+    archive: Option<(SessionId, RetainedSession)>,
+    retained: BTreeMap<SessionId, RetainedArchive>,
     open_generation: u64,
     request_generation: u64,
     query_epoch: u64,
@@ -29,11 +62,48 @@ pub(super) struct ActiveState {
 
 impl ActiveState {
     pub(super) fn get(&self, id: SessionId) -> Result<Arc<Session>, UiError> {
+        match self
+            .archive
+            .as_ref()
+            .filter(|(current, _)| *current == id)
+            .map(|(_, s)| s)
+        {
+            Some(RetainedSession::Zip(session)) => Ok(Arc::clone(session)),
+            _ => Err(invalid("Archive session is no longer open")),
+        }
+    }
+    pub(super) fn get_any(&self, id: SessionId) -> Result<RetainedSession, UiError> {
         self.archive
             .as_ref()
             .filter(|(current, _)| *current == id)
-            .map(|(_, session)| Arc::clone(session))
+            .map(|(_, session)| session.clone())
             .ok_or_else(|| invalid("Archive session is no longer open"))
+    }
+    pub(super) fn generation(&self) -> u64 {
+        self.open_generation
+    }
+    pub(super) fn additional_current(
+        &self,
+        id: SessionId,
+        generation: u64,
+        session: &Arc<quark_app::format_session::FormatSession>,
+    ) -> bool {
+        self.open_generation == generation && self.archive.as_ref().is_some_and(|(active, handle)| *active == id && matches!(handle, RetainedSession::Additional(current) if Arc::ptr_eq(current, session)))
+    }
+    pub(super) fn remaining_for_open(&self, id: SessionId) -> Result<usize, UiError> {
+        if self.open_generation != id {
+            return Err(UiError::new(
+                ErrorKind::Cancelled,
+                "A newer archive transition started",
+            ));
+        }
+        if self.retained.len() >= OPEN_ARCHIVE_LIMIT {
+            return Err(invalid("Close an archive before opening another"));
+        }
+        let retained = self.retained.values().fold(0usize, |total, archive| {
+            total.saturating_add(archive.retained_bytes)
+        });
+        Ok(RETAINED_SESSION_BYTES.saturating_sub(retained))
     }
 
     pub(super) fn invalidate_search(&mut self) -> Result<(), UiError> {
@@ -46,7 +116,7 @@ impl ActiveState {
         Ok(())
     }
 
-    pub(super) fn begin_open(&mut self) -> Result<SessionId, UiError> {
+    fn begin_transition(&mut self) -> Result<u64, UiError> {
         self.invalidate_search()?;
         self.open_generation = self
             .open_generation
@@ -55,21 +125,123 @@ impl ActiveState {
         Ok(self.open_generation)
     }
 
+    pub(super) fn begin_open(&mut self) -> Result<SessionId, UiError> {
+        if self.retained.len() >= OPEN_ARCHIVE_LIMIT {
+            return Err(invalid("Close an archive before opening another"));
+        }
+        self.begin_transition()
+    }
+
     pub(super) fn finish_open(
         &mut self,
         id: SessionId,
         session: Arc<Session>,
         max_path: usize,
+        unsupported_entries: usize,
+    ) -> Result<(), UiError> {
+        self.finish_open_any(
+            id,
+            RetainedSession::Zip(session),
+            max_path,
+            unsupported_entries,
+        )
+    }
+    pub(super) fn finish_open_any(
+        &mut self,
+        id: SessionId,
+        session: RetainedSession,
+        max_path: usize,
+        unsupported_entries: usize,
     ) -> Result<(), UiError> {
         if self.open_generation != id {
             return Err(UiError::new(
                 ErrorKind::Cancelled,
-                "A newer archive was opened",
+                "A newer archive transition started",
+            ));
+        }
+        let retained_bytes = session.retained_bytes();
+        let modeled_total = self
+            .retained
+            .values()
+            .fold(retained_bytes, |bytes, archive| {
+                bytes.saturating_add(archive.retained_bytes)
+            });
+        if self.retained.len() >= OPEN_ARCHIVE_LIMIT || modeled_total > RETAINED_SESSION_BYTES {
+            return Err(invalid(
+                "Close another archive to fit the retained-session memory budget",
             ));
         }
         self.invalidate_search()?;
+        self.retained.insert(
+            id,
+            RetainedArchive {
+                session: session.clone(),
+                max_path,
+                unsupported_entries,
+                retained_bytes,
+            },
+        );
         self.archive = Some((id, session));
         self.max_path = max_path;
+        Ok(())
+    }
+
+    pub(super) fn begin_activate(
+        &mut self,
+        id: SessionId,
+    ) -> Result<(u64, RetainedSession, usize), UiError> {
+        let unsupported_entries = self
+            .retained
+            .get(&id)
+            .ok_or_else(|| invalid("Archive session is no longer open"))?
+            .unsupported_entries;
+        let session = self
+            .retained
+            .get(&id)
+            .ok_or_else(|| invalid("Archive session is no longer open"))?
+            .session
+            .clone();
+        Ok((self.begin_transition()?, session, unsupported_entries))
+    }
+
+    pub(super) fn finish_activate(
+        &mut self,
+        token: u64,
+        id: SessionId,
+        session: RetainedSession,
+    ) -> Result<(), UiError> {
+        if self.open_generation != token {
+            return Err(UiError::new(
+                ErrorKind::Cancelled,
+                "A newer archive transition started",
+            ));
+        }
+        let retained = self
+            .retained
+            .get(&id)
+            .filter(|entry| entry.session.same(&session))
+            .ok_or_else(|| invalid("Archive session is no longer open"))?;
+        let max_path = retained.max_path;
+        self.invalidate_search()?;
+        self.archive = Some((id, session));
+        self.max_path = max_path;
+        Ok(())
+    }
+
+    pub(super) fn close(&mut self, id: SessionId) -> Result<(), UiError> {
+        if !self.retained.contains_key(&id) {
+            return Err(invalid("Archive session is no longer open"));
+        }
+        self.begin_transition()?;
+        self.retained.remove(&id);
+        if self
+            .archive
+            .as_ref()
+            .is_some_and(|(active, _)| *active == id)
+        {
+            self.archive = None;
+            self.max_path = 0;
+        }
         Ok(())
     }
 
@@ -121,7 +293,7 @@ impl ActiveState {
             && self
                 .archive
                 .as_ref()
-                .is_some_and(|(id, active)| *id == token.session && Arc::ptr_eq(active, session))
+                .is_some_and(|(id, active)| *id == token.session && matches!(active, RetainedSession::Zip(current) if Arc::ptr_eq(current, session)))
     }
 
     fn take_cache(
@@ -161,9 +333,9 @@ pub(super) struct SearchLane {
     busy: Mutex<bool>,
     available: Condvar,
 }
-struct SearchPermit<'a>(&'a SearchLane);
+pub(super) struct SearchPermit<'a>(&'a SearchLane);
 impl SearchLane {
-    fn acquire(&self, control: &OperationControl) -> Result<SearchPermit<'_>, UiError> {
+    pub(super) fn acquire(&self, control: &OperationControl) -> Result<SearchPermit<'_>, UiError> {
         control.check()?;
         let mut busy = self
             .busy
@@ -347,20 +519,48 @@ fn rows_within_budget(rows: &Vec<BrowserRow>, budget: usize) -> bool {
 }
 
 impl DesktopBackend {
-    pub(super) fn search_cached(
+    pub(super) fn search_session(
         &self,
         id: SessionId,
         query: String,
         offset: usize,
         limit: usize,
         control: &OperationControl,
-    ) -> Result<BrowserPage, UiError> {
-        let (session, token) = self
+    ) -> Result<Response, UiError> {
+        let mut state = self
             .active
             .lock()
-            .map_err(|_| internal("Session state unavailable"))?
-            .register_search(id, &query, limit, control)?;
+            .map_err(|_| internal("Session state unavailable"))?;
+        if let Some((active, RetainedSession::Additional(session))) = &state.archive {
+            if *active != id {
+                return Err(invalid("Archive session is no longer open"));
+            }
+            control.check()?;
+            let session = Arc::clone(session);
+            let generation = state.generation();
+            drop(state);
+            let _permit = self.search_lane.acquire(control)?;
+            let result = additional_dispatch::additional_search(
+                &session, id, query, offset, limit, control,
+            )?;
+            control.check()?;
+            if !self
+                .active
+                .lock()
+                .map_err(|_| internal("Session state unavailable"))?
+                .additional_current(id, generation, &session)
+            {
+                return Err(UiError::new(
+                    ErrorKind::Cancelled,
+                    "Archive session changed",
+                ));
+            }
+            return Ok(result);
+        }
+        let (session, token) = state.register_search(id, &query, limit, control)?;
+        drop(state);
         self.search_registered(&session, token, query, offset, limit, control)
+            .map(Response::Page)
     }
 
     fn search_registered(
@@ -852,6 +1052,41 @@ mod tests {
             reference(&old, opened.session, "listing/", 0, PAGE_LIMIT, &control_a).unwrap()
         );
         assert!(cache_producer(&backend).is_none());
+    }
+
+    #[test]
+    fn retained_memory_budget_refuses_without_eviction() {
+        let tmp = tempfile::tempdir_in(std::env::temp_dir().canonicalize().unwrap()).unwrap();
+        let backend = DesktopBackend::default();
+        let path = fixture(tmp.path());
+        let opened = open(&backend, &path);
+        let old = {
+            let mut state = backend.active.lock().unwrap();
+            let retained = state.retained.get_mut(&opened.session).unwrap();
+            let old = retained.retained_bytes;
+            retained.retained_bytes = RETAINED_SESSION_BYTES;
+            old
+        };
+        // Exercise the aggregate budget boundary without allocating a huge
+        // fixture. No existing tab is evicted when the next open would exceed it.
+        let control = OperationControl::default();
+        assert!(backend
+            .execute(Request::Open { path: path.clone() }, &control)
+            .is_err());
+        {
+            let mut state = backend.active.lock().unwrap();
+            assert_eq!(state.retained.len(), 1);
+            assert!(state.get(opened.session).is_ok());
+            state
+                .retained
+                .get_mut(&opened.session)
+                .unwrap()
+                .retained_bytes = old;
+        }
+        assert!(matches!(
+            backend.execute(Request::Open { path }, &control).unwrap(),
+            Response::Opened(_)
+        ));
     }
 
     #[test]

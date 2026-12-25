@@ -11,6 +11,9 @@ license.workspace = true
 experimental-zlib-writer = ["dep:zlib-rs"]
 # Explicit opt-in while the new format adapter is independently validated.
 zstd-streams = ["dep:zstd"]
+# Independently gated experimental ordinary RAR5 codec; disabled by default.
+experimental-rar5 = []
+experimental-rar5-compressed = ["experimental-rar5"]
 
 [dependencies]
 # MIT. Already used in the measured ZIP64 experiment; positioned IO, raw paths.

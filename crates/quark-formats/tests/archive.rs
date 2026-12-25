@@ -234,7 +234,7 @@ fn source_mutation_detected_before_and_after_copy() {
     drop(f);
     assert!(matches!(
         archive.copy_entry(EntryId(0), &mut Vec::new(), &|_| true),
-        Err(FormatError::SourceChanged)
+        Err(FormatError::SourceChangedDetailed(_))
     ));
 
     let (dir, archive) = open(&bytes);
@@ -253,7 +253,7 @@ fn source_mutation_detected_before_and_after_copy() {
     };
     assert!(matches!(
         archive.copy_entry(EntryId(0), &mut Vec::new(), &control),
-        Err(FormatError::SourceChanged)
+        Err(FormatError::SourceChangedDetailed(_))
     ));
 }
 
@@ -744,11 +744,11 @@ fn unix_path_replacement_detected_against_held_source() {
     fs::write(&source, bytes).unwrap();
     assert!(matches!(
         archive.ensure_source_unchanged(),
-        Err(FormatError::SourceChanged)
+        Err(FormatError::SourceChangedDetailed(_))
     ));
     assert!(matches!(
         archive.copy_entry(EntryId(0), &mut Vec::new(), &|_| true),
-        Err(FormatError::SourceChanged)
+        Err(FormatError::SourceChangedDetailed(_))
     ));
 }
 
@@ -888,4 +888,93 @@ fn large_sirocco_entries_accept_ordinary_fragmented_reads() {
         );
         assert_eq!(bytes, data);
     }
+}
+
+#[cfg(not(windows))]
+#[test]
+fn missing_named_source_never_reuses_held_bytes() {
+    let bytes = make(WriteMethod::Store, b"ordinary");
+    let (dir, archive) = open(&bytes);
+    let path = dir.path().join("data.zip");
+    fs::rename(&path, dir.path().join("previous.zip")).unwrap();
+    assert!(matches!(
+        archive.ensure_source_unchanged(),
+        Err(FormatError::SourceChangedDetailed(
+            quark_formats::SourceFailure::NamedMetadataUnavailable
+        ))
+    ));
+    let mut output = Vec::new();
+    assert!(archive
+        .copy_entry(EntryId(0), &mut output, &|_| true)
+        .is_err());
+    assert!(output.is_empty());
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn metadata_only_change_fails_closed_and_fresh_open_verifies() {
+    use std::os::unix::fs::MetadataExt;
+    let bytes = make(WriteMethod::Store, b"ordinary");
+    let (dir, archive) = open(&bytes);
+    let path = dir.path().join("data.zip");
+    let before = fs::metadata(&path).unwrap();
+    assert!(std::process::Command::new("/usr/bin/xattr")
+        .args(["-w", "com.quark.qa.freshness", "1"])
+        .arg(&path)
+        .status()
+        .unwrap()
+        .success());
+    let after = fs::metadata(&path).unwrap();
+    assert_eq!(fs::read(&path).unwrap(), bytes);
+    assert_eq!(
+        (before.dev(), before.ino(), before.len()),
+        (after.dev(), after.ino(), after.len())
+    );
+    assert_ne!(
+        (before.ctime(), before.ctime_nsec()),
+        (after.ctime(), after.ctime_nsec()),
+        "fixture did not observe ctime change; physical test inconclusive"
+    );
+    assert_eq!(before.modified().ok(), after.modified().ok());
+    assert_eq!(before.created().ok(), after.created().ok());
+    assert!(matches!(
+        archive.ensure_source_unchanged(),
+        Err(FormatError::SourceChangedDetailed(
+            quark_formats::SourceFailure::HeldStampDifferent(quark_formats::StampDifference {
+                length: false,
+                modified: false,
+                created: false,
+                identity: false,
+                change_time: true,
+                raw_windows_times: false
+            })
+        ))
+    ));
+    let fresh = Archive::open(path, OpenLimits::default()).unwrap();
+    let mut output = Vec::new();
+    fresh
+        .copy_entry(EntryId(0), &mut output, &|_| true)
+        .unwrap();
+    assert_eq!(output, b"ordinary");
+}
+
+#[cfg(not(windows))]
+#[test]
+fn same_length_archive_rewrite_requires_new_session() {
+    let first = make(WriteMethod::Store, b"ordinary");
+    let second = make(WriteMethod::Store, b"modified");
+    assert_eq!(first.len(), second.len());
+    let (dir, archive) = open(&first);
+    let path = dir.path().join("data.zip");
+    fs::write(&path, second).unwrap();
+    assert!(matches!(
+        archive.ensure_source_unchanged(),
+        Err(FormatError::SourceChangedDetailed(_))
+    ));
+    let fresh = Archive::open(path, OpenLimits::default()).unwrap();
+    let mut output = Vec::new();
+    fresh
+        .copy_entry(EntryId(0), &mut output, &|_| true)
+        .unwrap();
+    assert_eq!(output, b"modified");
 }

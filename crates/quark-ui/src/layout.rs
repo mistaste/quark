@@ -4,6 +4,7 @@ pub(crate) enum PreviewPreference {
     #[default]
     Auto,
     Shown,
+    #[cfg(test)]
     Hidden,
 }
 
@@ -23,9 +24,9 @@ pub(crate) struct BrowserLayout {
 impl BrowserLayout {
     pub(crate) fn new(width: f32, height: f32, preference: PreviewPreference) -> Self {
         let preview = match (preference, width >= 900.) {
-            (PreviewPreference::Hidden, _) | (PreviewPreference::Auto, false) => {
-                PreviewPlacement::Hidden
-            }
+            #[cfg(test)]
+            (PreviewPreference::Hidden, _) => PreviewPlacement::Hidden,
+            (PreviewPreference::Auto, false) => PreviewPlacement::Hidden,
             (_, true) => PreviewPlacement::Side {
                 width: (width * 0.32).clamp(320., 460.),
             },
@@ -45,6 +46,7 @@ impl BrowserLayout {
         }
     }
 
+    #[cfg(test)]
     pub(crate) fn toggle(self) -> PreviewPreference {
         if self.preview == PreviewPlacement::Hidden {
             PreviewPreference::Shown
@@ -53,6 +55,7 @@ impl BrowserLayout {
         }
     }
 
+    #[cfg(test)]
     pub(crate) fn show_method_column(self) -> bool {
         self.list_width >= 650.
     }

@@ -1,0 +1,1154 @@
+{
+  "cargo_lock_sha256": "d041cee088222ebd8b3f78c0913051ba0b92e5595f2eb64218bf40a093974e79",
+  "files": {
+    ".gitattributes": {
+      "bytes": 21,
+      "git_blob_sha1": "a4ff515beef6869eff7633f559b9acd399139614",
+      "mode": "100644",
+      "sha256": "8abdaeca29d7a02b6f63572119dd840d802cb08724ec151e03b290cce77234d1"
+    },
+    ".gitignore": {
+      "bytes": 361,
+      "git_blob_sha1": "961fed5cac1e373a6f2ad7adb8fe7ea00f2d7813",
+      "mode": "100644",
+      "sha256": "223a115c67682d8a87af40a73cdac2ed14dace6fa7e7469c4a27f055821e2744"
+    },
+    "Cargo.lock": {
+      "bytes": 182385,
+      "git_blob_sha1": "f6823c2eddf57dab435d13113ce6fe9a3d4bced3",
+      "mode": "100644",
+      "sha256": "d041cee088222ebd8b3f78c0913051ba0b92e5595f2eb64218bf40a093974e79"
+    },
+    "Cargo.toml": {
+      "bytes": 577,
+      "git_blob_sha1": "18aadeef2ebd3e7732ebd7f1d2014e9ce2688fb5",
+      "mode": "100644",
+      "sha256": "81551d02ba9e139da1606bc9c7acd33ec68a79c2e3bd1117d9f339ccd0d263fe"
+    },
+    "LICENSE": {
+      "bytes": 35149,
+      "git_blob_sha1": "f288702d2fa16d3cdf0035b15a9fcbc552cd88e7",
+      "mode": "100644",
+      "sha256": "3972dc9744f6499f0f9b2dbf76696f2ae7ad8af9b23dde66d6af86c9dfb36986"
+    },
+    "README.md": {
+      "bytes": 6595,
+      "git_blob_sha1": "825f66b1cdf5cbaba92c07c9e76aaa4d80328716",
+      "mode": "100644",
+      "sha256": "0e1d1036f5bde7b3a18322ed3a8a40530377581abf371ab6e99b5f7260538cfb"
+    },
+    "assets/metric-large-create-dark.svg": {
+      "bytes": 1188,
+      "git_blob_sha1": "0eb48ec62e33f70f3fa2ff029417e26c9741f10c",
+      "mode": "100644",
+      "sha256": "deab43819665f3e6f6464010d84cf679d9c4733ec5645af44184fcb1d4e48523"
+    },
+    "assets/metric-large-create-light.svg": {
+      "bytes": 1188,
+      "git_blob_sha1": "b24ae7dbc3850cb32e27b49d0a93058b8d1ca092",
+      "mode": "100644",
+      "sha256": "7c6a279c09249d4b477fd06d0f9e4b69416efd0f6c226900a2520866a8a4a42e"
+    },
+    "assets/metric-mixed-apple-dark.svg": {
+      "bytes": 1016,
+      "git_blob_sha1": "8b81331d93b93dfd21ac5abcd3f414f751256fb7",
+      "mode": "100644",
+      "sha256": "fde907542876ae15d57a3d98ed8583ff833e273bc65b6ff0370520b8d731c888"
+    },
+    "assets/metric-mixed-apple-light.svg": {
+      "bytes": 1016,
+      "git_blob_sha1": "5ad779064fea6f782acf837418ff96903f458f01",
+      "mode": "100644",
+      "sha256": "c75358ee7baa9ac07d32345291b7eb0aed4c1fda5ac4cd520153a4e2a541aa04"
+    },
+    "assets/metric-mixed-winrar-dark.svg": {
+      "bytes": 1008,
+      "git_blob_sha1": "00daeba3a1dcfc1fc599a36164285cf0a8e7a3c3",
+      "mode": "100644",
+      "sha256": "d5cbd2af755dfc2d7dbdafff74843b83a3914d420ced711bd5b10695063d3415"
+    },
+    "assets/metric-mixed-winrar-light.svg": {
+      "bytes": 1008,
+      "git_blob_sha1": "72d227f1c4a2c11d958b396251d286fe0cb2b410",
+      "mode": "100644",
+      "sha256": "3bf59196f9005a7d2d2611673cb4e056e5f74421e97a65da0e229284d019e8dc"
+    },
+    "assets/quark-header-dark.svg": {
+      "bytes": 14187,
+      "git_blob_sha1": "492ebfef4c966127ab3ccc5f2dcf2c9470a19027",
+      "mode": "100644",
+      "sha256": "08570c69a7604018d766d35495f8a5c304ebc9db8d1e510fd05f4eb92adda748"
+    },
+    "assets/quark-header-light.svg": {
+      "bytes": 14187,
+      "git_blob_sha1": "c6c329515c9b53c3dbdfdaeb8845c610d1812220",
+      "mode": "100644",
+      "sha256": "0ae6a8fdb746803493ea0ad01b8832bca29950e3b18d0dded90eb94f998d70ca"
+    },
+    "assets/quark-logo.png": {
+      "bytes": 10274,
+      "git_blob_sha1": "3c52271cb87b993b59443ded6341ee81d66d0b2b",
+      "mode": "100644",
+      "sha256": "01445acc84287143afb94bd21d21a57a56e92a42f6ccfa7155bc0a7ecfa6042e"
+    },
+    "assets/screenshots/mac-grid-interim.png": {
+      "bytes": 557955,
+      "git_blob_sha1": "19de923a1ca4abcb93a68477414571358eb6f574",
+      "mode": "100644",
+      "sha256": "93e8d2d40b575aa181fea51d10f5fda121c35511f3e79c104e53027a82cbf7fe"
+    },
+    "crates/quark-app/Cargo.toml": {
+      "bytes": 778,
+      "git_blob_sha1": "654eb544a1b5dcfc86a9f9c1bac6eb9a74f07985",
+      "mode": "100644",
+      "sha256": "83257395bce388b5b6ed2c0223f864253b3ff873cbf057c7b34601fa991f4259"
+    },
+    "crates/quark-app/examples/store_mode_bench.rs": {
+      "bytes": 1891,
+      "git_blob_sha1": "90b4f4e8fb3bcdbe18cf43130c12958a5179c420",
+      "mode": "100644",
+      "sha256": "588ae117581410a5de21df94a3ca5a036fd46ef2ecf86cd7eff868df5605c598"
+    },
+    "crates/quark-app/src/compound_tar_session.rs": {
+      "bytes": 17964,
+      "git_blob_sha1": "278feced84dcfa7a51926dda6e921bca47cd9b21",
+      "mode": "100644",
+      "sha256": "9446638e6a10931b050e9b83ada3370f9c98b88a964dd719111ce69871ad5f1c"
+    },
+    "crates/quark-app/src/format_session.rs": {
+      "bytes": 44239,
+      "git_blob_sha1": "3ae8413a220cf05cd02d335af710ee058864b16d",
+      "mode": "100644",
+      "sha256": "ce8d53e47f00485358f5e573034a87b2cf95e12cea1b5c967ad8864db128c8df"
+    },
+    "crates/quark-app/src/lib.rs": {
+      "bytes": 63015,
+      "git_blob_sha1": "bd2e139910795334a0be35c478432345c025f41f",
+      "mode": "100644",
+      "sha256": "917f9b491bfd1d83c365bb56fd6ef85d2e2bf7b4c3a8f4dce98a9caccc97201b"
+    },
+    "crates/quark-app/src/parallel_create.rs": {
+      "bytes": 19059,
+      "git_blob_sha1": "be545a63a5574a6ea21b606199842daaad575567",
+      "mode": "100644",
+      "sha256": "be961e8797ec17e8044168285db6fc94fcee566e78320c505c8cb5f283068067"
+    },
+    "crates/quark-app/src/rar5_session.rs": {
+      "bytes": 12990,
+      "git_blob_sha1": "48f0e3b039b0fd24ebe3c81a39a563350789882f",
+      "mode": "100644",
+      "sha256": "65c50f2ed1a04958074b76d1045b8022fff75572cb1e8f0b6e29ef5346e2f272"
+    },
+    "crates/quark-app/src/rar_create.rs": {
+      "bytes": 7322,
+      "git_blob_sha1": "ebbb1a3e33f681917f687fe4a2c3de29a0ff9006",
+      "mode": "100644",
+      "sha256": "c5aaa860ee628ac021362e55be8243c7f80cdfd9dda8e7396f5475ee98698a1d"
+    },
+    "crates/quark-app/src/stream_session.rs": {
+      "bytes": 17235,
+      "git_blob_sha1": "eba9b82260cbd8e0394ee9abe3d3b843c34d5d06",
+      "mode": "100644",
+      "sha256": "2cc12ba24eb7e0578bab6603cdac8cb2be1c2a3d143b78ad249fbb295a7c526e"
+    },
+    "crates/quark-app/src/tar_session.rs": {
+      "bytes": 12701,
+      "git_blob_sha1": "37af4fefcc6290f667db3fedb4a9787af28ed64a",
+      "mode": "100644",
+      "sha256": "36c0fb62cc865729b711aa0eff8d3cb453d6142435eeb5177752b2738b297931"
+    },
+    "crates/quark-app/tests/create_performance.rs": {
+      "bytes": 4180,
+      "git_blob_sha1": "39f5f1b39107575046c0f2ca8317cc68b0af4408",
+      "mode": "100644",
+      "sha256": "707da3ca4b1d29670afe90d6ea695f1b745c4160f0d06a880cf9b0ced1db448f"
+    },
+    "crates/quark-app/tests/roundtrip.rs": {
+      "bytes": 24079,
+      "git_blob_sha1": "fa4a1262861a03c43b7aab88044fa5f3d2acc7c5",
+      "mode": "100644",
+      "sha256": "0c829ad0b00d9bb5a3bef612d3c187661324d8414297dc0684cd2f000655963f"
+    },
+    "crates/quark-bench/Cargo.toml": {
+      "bytes": 478,
+      "git_blob_sha1": "5a314c41b0d9a3d8ace657a8ce9ccf9f28a822bc",
+      "mode": "100644",
+      "sha256": "c2391de14fb9b17a589a227f3afb9a1aa7c96b97b88ae3d348a9bebb8c16f8ff"
+    },
+    "crates/quark-bench/scripts/macos.sh": {
+      "bytes": 1262,
+      "git_blob_sha1": "ef61048608f931e904526ad253233d0be2a6f747",
+      "mode": "100644",
+      "sha256": "e01d36f9098ffb1c2782f42bc29840f1253084ff21ae192b1e9efcbb027624d1"
+    },
+    "crates/quark-bench/scripts/windows.ps1": {
+      "bytes": 4075,
+      "git_blob_sha1": "beccd33ea74e350208aa71f52ae7abbb356c4727",
+      "mode": "100644",
+      "sha256": "dcc09cc01eacbeec99ec18eb7f367eb83c5fd9586ae652c6ee3c194d9273203e"
+    },
+    "crates/quark-bench/src/bin/quark-extraction-profile.rs": {
+      "bytes": 14999,
+      "git_blob_sha1": "0a8a04b269d566cf8f2939830bc2e0c6933f456f",
+      "mode": "100644",
+      "sha256": "29059f451c44a45d2a9b3c75237d07a46e5e44a9e519f6d4877035cb725f36bc"
+    },
+    "crates/quark-bench/src/main.rs": {
+      "bytes": 8358,
+      "git_blob_sha1": "6243f827b1c43130e1cb4f0f739951138433be75",
+      "mode": "100644",
+      "sha256": "550d6ac58941abcd924f0279e732966acef89997f733e73dee265c8fddec4c49"
+    },
+    "crates/quark-cli/Cargo.toml": {
+      "bytes": 666,
+      "git_blob_sha1": "88463d473252623d8b158472392cd9b70faa9678",
+      "mode": "100644",
+      "sha256": "f93bd8edefc0b1075bac8421dfb99ededc5c026431e9df72b79555e155dcf647"
+    },
+    "crates/quark-cli/src/compressed_cli.rs": {
+      "bytes": 17202,
+      "git_blob_sha1": "d2f53ae77b604a6ae51f67dc519a1c66cbc72ca8",
+      "mode": "100644",
+      "sha256": "007c6493283337e39c92a399415af1dc2f415ab5a850ffd82e01b44febeb35e0"
+    },
+    "crates/quark-cli/src/main.rs": {
+      "bytes": 29004,
+      "git_blob_sha1": "81f8751f74f8e63d66a9b3820a9be55b3ff94edc",
+      "mode": "100644",
+      "sha256": "7aeedddc6ace20093457f7009e2d8552866eba2041e12952aa7879c23ec91bfa"
+    },
+    "crates/quark-cli/tests/cli.rs": {
+      "bytes": 7906,
+      "git_blob_sha1": "4b732669eb8f3ade9b34ad093bcb6461439ff74e",
+      "mode": "100644",
+      "sha256": "971ede059b9fa70e4befe8fa97299f9227bd869bb7ff5523c4b53afbc8f5fbf7"
+    },
+    "crates/quark-cli/tests/compressed_cli.rs": {
+      "bytes": 13551,
+      "git_blob_sha1": "03a0849f83cacdd1983d17bcefaf4d72d096c8c8",
+      "mode": "100644",
+      "sha256": "a7565ea5fc55b21db13ec6c3c8e5ed7555fd53fda22e8f1da270729753eb7a0e"
+    },
+    "crates/quark-cli/tests/fixtures/checksum-free.tar.zst": {
+      "bytes": 119,
+      "git_blob_sha1": "c0efb666d7bf6dc37cf1d424ccde0ff8c7244e33",
+      "mode": "100644",
+      "sha256": "1ed258e1e631bb99e955fea9db41505ded60e695cb13a9a1a6dd7abe5560e55b"
+    },
+    "crates/quark-cli/tests/fixtures/checksum-free.zst": {
+      "bytes": 51,
+      "git_blob_sha1": "78125ac2d74461057d627424b50ebbc1c89af736",
+      "mode": "100644",
+      "sha256": "a46490c5af827f1829d2b542e649f2eb357b282362bd628941b2b38ccdbb7a2d"
+    },
+    "crates/quark-cli/third-party-notices/itoa-1.0.19-LICENSE-APACHE.txt": {
+      "bytes": 9723,
+      "git_blob_sha1": "1b5ec8b78e237b5c3b3d812a7c0a6589d0f7161d",
+      "mode": "100644",
+      "sha256": "62c7a1e35f56406896d7aa7ca52d0cc0d272ac022b5d2796e7d6905db8a3636a"
+    },
+    "crates/quark-cli/third-party-notices/itoa-1.0.19-LICENSE-MIT.txt": {
+      "bytes": 1023,
+      "git_blob_sha1": "31aa79387f27e730e33d871925e152e35e428031",
+      "mode": "100644",
+      "sha256": "23f18e03dc49df91622fe2a76176497404e46ced8a715d9d2b67a7446571cca3"
+    },
+    "crates/quark-cli/third-party-notices/itoa-1.0.19.md": {
+      "bytes": 967,
+      "git_blob_sha1": "e161a344299df530b06ee53bd93f329dd4a61bfd",
+      "mode": "100644",
+      "sha256": "9a788f419a410b9be8f9b70f67aeecd2022d74169c1f917901435e945db2c2d8"
+    },
+    "crates/quark-core/Cargo.toml": {
+      "bytes": 618,
+      "git_blob_sha1": "c3fcc800dfbab9924bbc13068f8ea5ecfc3ff5ee",
+      "mode": "100644",
+      "sha256": "6d575134f7da2d384636c873c217e7d393154d30163320802fd784ca30d721c6"
+    },
+    "crates/quark-core/src/extraction_profile.rs": {
+      "bytes": 5116,
+      "git_blob_sha1": "48776399085402a987b5301f5b9b4e7e7e175e00",
+      "mode": "100644",
+      "sha256": "efbf71214bba595355e9dd5fd6c56f5acee6418bf9be7e94f09e57bc1f8ef117"
+    },
+    "crates/quark-core/src/lib.rs": {
+      "bytes": 49340,
+      "git_blob_sha1": "15e1f288ab524701c95475dda2eb0eb350606881",
+      "mode": "100644",
+      "sha256": "efd61864af4f1109a3694a75a2ed4c2c345e9358be45f3c2c52bc7ac2cb65d8c"
+    },
+    "crates/quark-core/src/platform/mod.rs": {
+      "bytes": 133,
+      "git_blob_sha1": "6b5962928cf81fa732a5d3f36844aa19ba6afb71",
+      "mode": "100644",
+      "sha256": "381cbbbb77cc3f1f26def75be13427a447f9d7ccb4d3da7f47e506d53cef54d1"
+    },
+    "crates/quark-core/src/platform/unix.rs": {
+      "bytes": 32219,
+      "git_blob_sha1": "5a1c25aa45a29a17551937d131a79328667da6e2",
+      "mode": "100644",
+      "sha256": "5edd8024ef9873fad77d06cddd83605e13cc7bb5e1418fb88852aa2a4f14be84"
+    },
+    "crates/quark-core/src/platform/windows.rs": {
+      "bytes": 36285,
+      "git_blob_sha1": "6e9b6d7ecc7be24be201c4bdd1b552dcafead685",
+      "mode": "100644",
+      "sha256": "dc42ee6fd2c8c7586deada9bc14444706b55f022af5820ac956fa88cd85486b4"
+    },
+    "crates/quark-core/src/unicode9_casefold.rs": {
+      "bytes": 38173,
+      "git_blob_sha1": "0376e5c1a74691ac7b0e3dfc51103cd8eb183a97",
+      "mode": "100644",
+      "sha256": "b90a49ef45fb9b821223f1d120a834c68c134cf8ce100cdb598a64d64219cf90"
+    },
+    "crates/quark-core/tests/extraction.rs": {
+      "bytes": 34304,
+      "git_blob_sha1": "a40d3b224f6581b1d4c2d552d25541f5a991cc6f",
+      "mode": "100644",
+      "sha256": "da8c6b2be984cb977084f042867320affcc84a5655f38032e9d66ba9171184f6"
+    },
+    "crates/quark-core/third-party-notices/unicode-9.0.0/CURRENT-UNICODE-LICENSE.txt": {
+      "bytes": 1995,
+      "git_blob_sha1": "56da58912807030b451a4700687d5bd02c72d6ed",
+      "mode": "100644",
+      "sha256": "e7a93b009565cfce55919a381437ac4db883e9da2126fa28b91d12732bc53d96"
+    },
+    "crates/quark-core/third-party-notices/unicode-9.0.0/CaseFolding.txt": {
+      "bytes": 78161,
+      "git_blob_sha1": "372ee68bd814c030abfbcd5fe865a449a60538f7",
+      "mode": "100644",
+      "sha256": "37d40cf8c2c35637f4a04e746814e1fc4eb764c272bed9238a87ee96a4866857"
+    },
+    "crates/quark-core/third-party-notices/unicode-9.0.0/PROVENANCE.md": {
+      "bytes": 2371,
+      "git_blob_sha1": "d8920277fe10f20a824209b94fb174533d962662",
+      "mode": "100644",
+      "sha256": "3344b3ed856f233bc538b65723dfb6dc5779ef5f808cb65ce09c11d38e2f3c4a"
+    },
+    "crates/quark-core/third-party-notices/unicode-9.0.0/ReadMe.txt": {
+      "bytes": 612,
+      "git_blob_sha1": "5da3522debb5bdd68af47a243ff463f22ff14022",
+      "mode": "100644",
+      "sha256": "50daa3432617c1dfc6434256463b093afd958e1cb44bf5206d39ffccb1df65a1"
+    },
+    "crates/quark-desktop/Cargo.toml": {
+      "bytes": 914,
+      "git_blob_sha1": "0130c10e7916d005f2733c6bd2f74b3558392fdc",
+      "mode": "100644",
+      "sha256": "fd52eacf5035da98fe8fc811c5a7fbe7906bd0e794602b78d5f0d446020d3842"
+    },
+    "crates/quark-desktop/src/additional_dispatch.rs": {
+      "bytes": 51969,
+      "git_blob_sha1": "dccf2cecff4dadd21746398056f2f5ea0f5a07f6",
+      "mode": "100644",
+      "sha256": "d253b3da987817d0a0a00a221c872975830cc89e053af7635fbabe5de4077143"
+    },
+    "crates/quark-desktop/src/image_preview.rs": {
+      "bytes": 9971,
+      "git_blob_sha1": "948d3bdffbfda8d6ea51965db35d6000c89a064a",
+      "mode": "100644",
+      "sha256": "a03766ac7cc236034654ec90a955282597752619e1e2d21fd7d45db0bba0fe0a"
+    },
+    "crates/quark-desktop/src/lib.rs": {
+      "bytes": 33759,
+      "git_blob_sha1": "377a325c088741806bc748edbefe917f4fe82ff8",
+      "mode": "100644",
+      "sha256": "656b26a184051c2215f65dff53baa5462a087a5bca96aa7a14ae515e2b9cfc07"
+    },
+    "crates/quark-desktop/src/main.rs": {
+      "bytes": 212,
+      "git_blob_sha1": "0d761afef767306d599fb3c2997e3d6cc9c8220d",
+      "mode": "100644",
+      "sha256": "9522e6b3773c8bf0ac0fac5a16818ed7c739dab5c7815a137c0bdb0904ae277d"
+    },
+    "crates/quark-desktop/src/search_cache.rs": {
+      "bytes": 49962,
+      "git_blob_sha1": "cb12a3b4a2eac419a56ae35e8e5afe760cd351de",
+      "mode": "100644",
+      "sha256": "5d31d7e63cb0955f6f1191671343838583555f0290922a29132bfd2418d8ff6e"
+    },
+    "crates/quark-desktop/tests/additional_formats.rs": {
+      "bytes": 8926,
+      "git_blob_sha1": "685f66841f1d0b44b70d762c3af3467d89b6d8cc",
+      "mode": "100644",
+      "sha256": "e4e5061bb4c6f175b7a363060fc634b4dbc4cece6cb0beaf20161836ed753a26"
+    },
+    "crates/quark-desktop/tests/backend.rs": {
+      "bytes": 29767,
+      "git_blob_sha1": "0e52b4c55bdc79a31407780d3d1b9074d7315442",
+      "mode": "100644",
+      "sha256": "34d9bc141f2541e592f24a5ff7220c0318c9776a36bd434415ce33a738b9068f"
+    },
+    "crates/quark-desktop/tests/fixtures/ordinary-preview.jpg": {
+      "bytes": 777,
+      "git_blob_sha1": "ac53f4081290b519dbaf5bf37af358925b4256ce",
+      "mode": "100644",
+      "sha256": "08e6fb3a9014c2ec222ab2acaee4e1a1b8fada14e13bf8d552db6a321932f78e"
+    },
+    "crates/quark-formats/Cargo.toml": {
+      "bytes": 1794,
+      "git_blob_sha1": "a47f8b030e945735ca08a530882ec5c39434d4ab",
+      "mode": "100644",
+      "sha256": "0b2e8bcaf03c7f05564c713f95d590e33a3d7f65f67798fa7968c5f2ca5fcfba"
+    },
+    "crates/quark-formats/src/compound_tar.rs": {
+      "bytes": 16422,
+      "git_blob_sha1": "612bcb2f1d073fe091e8a51c2d2fabb455a6384c",
+      "mode": "100644",
+      "sha256": "992dd908a2a5e6b0371db7bd46ddc0081d3d72e6e7a71dddb26d52feb381c5d7"
+    },
+    "crates/quark-formats/src/compressed.rs": {
+      "bytes": 22353,
+      "git_blob_sha1": "3890588267b5c6b08dcfacce9c8b0408b4f0fd9f",
+      "mode": "100644",
+      "sha256": "5634553f285f74895647a641c6b2940b0a6f0147ea10b22bf3f74ad859c3cd8b"
+    },
+    "crates/quark-formats/src/compressed/zstd.rs": {
+      "bytes": 14456,
+      "git_blob_sha1": "90f0b30fcc180d78a398e870dd00faa622c34aee",
+      "mode": "100644",
+      "sha256": "bbe34c8fcf4ad29cba113ff735c10424f207f65e7158029d6a192899c8be1593"
+    },
+    "crates/quark-formats/src/lib.rs": {
+      "bytes": 51168,
+      "git_blob_sha1": "208cb737d07fa0eae48178f0ec7d29d6c1dbde7e",
+      "mode": "100644",
+      "sha256": "c3f721b39c93bac84e468a40a0b52041ef9e32c9b3d2391fb72c45d753293a99"
+    },
+    "crates/quark-formats/src/parallel_create.rs": {
+      "bytes": 9942,
+      "git_blob_sha1": "7cfd5adf94ae3904626105dc565c71c190e0925d",
+      "mode": "100644",
+      "sha256": "91c1b4e5da00a36911021a05b5badbe7c1e860cfe027100eebdef4e500578874"
+    },
+    "crates/quark-formats/src/rar5_decoder.rs": {
+      "bytes": 25739,
+      "git_blob_sha1": "059cca23e80f950c350261c016c153c3e464f504",
+      "mode": "100644",
+      "sha256": "ecfffb9c13c7fdf09afbb0b8a9246b7271816f8075353c366c136c1f89a1c18c"
+    },
+    "crates/quark-formats/src/rar5_encoder.rs": {
+      "bytes": 18153,
+      "git_blob_sha1": "0534fab75ea54deb343cc878b2e8c7f4d62063c4",
+      "mode": "100644",
+      "sha256": "c39942fc150e63fbe51fc46d8173f3fc81834c24c734c84fbd5952f22f872476"
+    },
+    "crates/quark-formats/src/rar5_primitives_v2.rs": {
+      "bytes": 19007,
+      "git_blob_sha1": "26e64a96bcd3bb08fe4eaa9709a0a68c5e57fb3b",
+      "mode": "100644",
+      "sha256": "b49eb076d4973f1ec5f6d851d80e494ac126c8e25f9bcf8606de5641b45df976"
+    },
+    "crates/quark-formats/src/rar5_store.rs": {
+      "bytes": 31023,
+      "git_blob_sha1": "8bdb6924b4ee9a8c0ca5382b84813bab82b9f829",
+      "mode": "100644",
+      "sha256": "3ff4156f1b715d21943917f7c3b3d7fb94edcfe3253d75784fd29be987177bba"
+    },
+    "crates/quark-formats/src/rar_store_writer.rs": {
+      "bytes": 19983,
+      "git_blob_sha1": "6a10ef50a90455e042b0b825aad6af32ef6e6716",
+      "mode": "100644",
+      "sha256": "e77221d49b456af40d06733c5946adeab39bffc4c88ceebcb00425ce276b740e"
+    },
+    "crates/quark-formats/src/sirocco_writer.rs": {
+      "bytes": 12142,
+      "git_blob_sha1": "237cd5a47d41f9f0e78833056ba1c1f9c608cac6",
+      "mode": "100644",
+      "sha256": "53479d2890b5f1cab19e8f77136544d771af25e993f0cc09e277fb3a6a4991c1"
+    },
+    "crates/quark-formats/src/tar.rs": {
+      "bytes": 36531,
+      "git_blob_sha1": "c6b892951484fcd8b62b40c93e250eea437a0489",
+      "mode": "100644",
+      "sha256": "5067b4887f63985f5092e4d6f317ed98ab96407878594e110bc5e933c9207955"
+    },
+    "crates/quark-formats/src/tar/extensions.rs": {
+      "bytes": 8396,
+      "git_blob_sha1": "875ab2ff29610454f7ea189d01fce7075524e944",
+      "mode": "100644",
+      "sha256": "8674e0b2442b7e99dd01685e6b123bed4f8b43845e5777d02b3d6b623dec2e67"
+    },
+    "crates/quark-formats/src/zlib_writer.rs": {
+      "bytes": 7986,
+      "git_blob_sha1": "6054df2ad9958f11863c4cc4ac9fdfdf9e4f1f36",
+      "mode": "100644",
+      "sha256": "94ef9637a329fe6ba2a44a188b5028ae540c8431b4b0ad8c6e2370fb05978d6f"
+    },
+    "crates/quark-formats/tests/archive.rs": {
+      "bytes": 34490,
+      "git_blob_sha1": "8686a6c4a028eb6076a23182363bea44566ca4b0",
+      "mode": "100644",
+      "sha256": "64128cd0aebf39e421b8834b5c8509732abe4f0e2dfbef74b1972566fd0229a1"
+    },
+    "crates/quark-formats/tests/fixtures/README.md": {
+      "bytes": 314,
+      "git_blob_sha1": "146856c8b343f0948f4118cadec0754b97e2b71c",
+      "mode": "100644",
+      "sha256": "3b60271fe269a1d7ceeb4268260a792125a55bdb123e9855cfd2287e751f0f22"
+    },
+    "crates/quark-formats/tests/fixtures/seekable.zip": {
+      "bytes": 497,
+      "git_blob_sha1": "752dfb8ef3bdf08b57a8cc6419e6c846995742ac",
+      "mode": "100644",
+      "sha256": "7454b9d60412ac5a8c4f5e6c5367dbb431d6338b54c45f875bd07f3a6fec66b1"
+    },
+    "crates/quark-formats/third-party-notices/crc32fast-1.5.6-LICENSE-APACHE.txt": {
+      "bytes": 11358,
+      "git_blob_sha1": "8f71f43fee3f78649d238238cbde51e6d7055c82",
+      "mode": "100644",
+      "sha256": "c6596eb7be8581c18be736c846fb9173b69eccf6ef94c5135893ec56bd92ba08"
+    },
+    "crates/quark-formats/third-party-notices/crc32fast-1.5.6-LICENSE-MIT.txt": {
+      "bytes": 1097,
+      "git_blob_sha1": "f558267301a4865228ad777c3c1c127b50bc65cc",
+      "mode": "100644",
+      "sha256": "61d383b05b87d78f94d2937e2580cce47226d17823c0430fbcad09596537efcf"
+    },
+    "crates/quark-formats/third-party-notices/rarchive-0.1.2-LICENSE-MIT.txt": {
+      "bytes": 1082,
+      "git_blob_sha1": "a309a9f727f7b7fce8b15966d93716865fa32ab6",
+      "mode": "100644",
+      "sha256": "38d886dd688e01bb99f248997323abeac0643f801de267d841d019d1b9741179"
+    },
+    "crates/quark-formats/third-party-notices/rarchive-0.1.2.md": {
+      "bytes": 1287,
+      "git_blob_sha1": "105312bec63a7a8cc7e428ac309b128f3b1eb110",
+      "mode": "100644",
+      "sha256": "bd83a1d4ebd8c34a2c2d9b2ef114274bdc932a7bfde4ef13243af0ccededf995"
+    },
+    "crates/quark-formats/third-party-notices/zlib-rs-0.6.10-LICENSE.txt": {
+      "bytes": 856,
+      "git_blob_sha1": "f91124fc06a9b4969cefd994e60d45df37d26873",
+      "mode": "100644",
+      "sha256": "e72111c52b7d96ebe25348dee19f0744f444d3c95ae6b1ecb6ccaecc5bce05ba"
+    },
+    "crates/quark-formats/third-party-notices/zstd-LICENSE.txt": {
+      "bytes": 1501,
+      "git_blob_sha1": "93223ef4ad75203421dd60e1436292b90567a0ff",
+      "mode": "100644",
+      "sha256": "ce4868c8e4ebe47a7d4b3c93dbf6b802033e5ae2fa7638098173f80836daac60"
+    },
+    "crates/quark-formats/third-party-notices/zstd-safe-LICENSE.txt": {
+      "bytes": 1501,
+      "git_blob_sha1": "93223ef4ad75203421dd60e1436292b90567a0ff",
+      "mode": "100644",
+      "sha256": "ce4868c8e4ebe47a7d4b3c93dbf6b802033e5ae2fa7638098173f80836daac60"
+    },
+    "crates/quark-formats/third-party-notices/zstd-sys-LICENSE.BSD-2-Clause.txt": {
+      "bytes": 1401,
+      "git_blob_sha1": "85e66b2a9e47cde288e6c9e3718a401b8f99c750",
+      "mode": "100644",
+      "sha256": "982cd76c8a6b5c597aa999be672c4f16b953eb6d074fe29c0a931d7aae2c8fc2"
+    },
+    "crates/quark-formats/third-party-notices/zstd-sys-LICENSE.BSD-3-Clause.txt": {
+      "bytes": 1614,
+      "git_blob_sha1": "4f3f206201811feb2bb40fa78e86115d730f29a0",
+      "mode": "100644",
+      "sha256": "bf7017a73a95ea63bf3716b13ec2bcd79c92942356e3408c6fb66332bad6d977"
+    },
+    "crates/quark-formats/third-party-notices/zstd-sys-LICENSE.txt": {
+      "bytes": 1501,
+      "git_blob_sha1": "93223ef4ad75203421dd60e1436292b90567a0ff",
+      "mode": "100644",
+      "sha256": "ce4868c8e4ebe47a7d4b3c93dbf6b802033e5ae2fa7638098173f80836daac60"
+    },
+    "crates/quark-formats/third-party-notices/zstd-sys-zstd__COPYING.txt": {
+      "bytes": 18091,
+      "git_blob_sha1": "ecbc0593737be657aef92e3adcf3bcbd6fdb812e",
+      "mode": "100644",
+      "sha256": "f9c375a1be4a41f7b70301dd83c91cb89e41567478859b77eef375a52d782505"
+    },
+    "crates/quark-formats/third-party-notices/zstd-sys-zstd__LICENSE.txt": {
+      "bytes": 1549,
+      "git_blob_sha1": "75800288cc243f164b9d130f125e2ffae28f8e39",
+      "mode": "100644",
+      "sha256": "7055266497633c9025b777c78eb7235af13922117480ed5c674677adc381c9d8"
+    },
+    "crates/quark-index/Cargo.toml": {
+      "bytes": 153,
+      "git_blob_sha1": "2467b4b83a9d706e64773d7491a6fba805be708b",
+      "mode": "100644",
+      "sha256": "9d5d678b3fc70ee387fb6b277bd39e47e9bb5b19778466acf60a8e4f9072d92b"
+    },
+    "crates/quark-index/examples/index_bench.rs": {
+      "bytes": 2183,
+      "git_blob_sha1": "aac3f7ded4959136b58a8dcd7c974afe77fed7d6",
+      "mode": "100644",
+      "sha256": "b5d3b41b917b08d0c2db59b2f93e1495262d26402749447c21cae1e9ca039981"
+    },
+    "crates/quark-index/examples/page_bench.rs": {
+      "bytes": 3109,
+      "git_blob_sha1": "dc2be436c066b8c8c52e8cf3c4ef96e49f7139a4",
+      "mode": "100644",
+      "sha256": "81f3465e9f6f21bab52ba083ba9f77d58bf787b3803d96588fd3065253db5369"
+    },
+    "crates/quark-index/src/lib.rs": {
+      "bytes": 47877,
+      "git_blob_sha1": "f9d873f9166cf60d7efb51403e0f4b32e8237037",
+      "mode": "100644",
+      "sha256": "4c1714a19a1fb3bc4e3db4870945fe8072c663cb7c303a44537dd00347ed9ffd"
+    },
+    "crates/quark-ui/Cargo.toml": {
+      "bytes": 2152,
+      "git_blob_sha1": "21fd4a02d68d945c130b749a3c22d652dcd001c5",
+      "mode": "100644",
+      "sha256": "6630b25493cc35732373be61d05947ab766e39c360c13faea618749201130bcb"
+    },
+    "crates/quark-ui/assets/studio/LICENSE": {
+      "bytes": 1093,
+      "git_blob_sha1": "f95243911022df8e34bb8c73c87ef491ee1696cf",
+      "mode": "100644",
+      "sha256": "0fb3e11bd57e896c5a512afd64864d28a37de45d19835016c87ca1ad19ead969"
+    },
+    "crates/quark-ui/assets/studio/SOURCE.json": {
+      "bytes": 7918,
+      "git_blob_sha1": "e69d8d3742a9a483fb4748254fcac07fd53b2441",
+      "mode": "100644",
+      "sha256": "4fc61ce6ce174318ad16ff9ea2199a363d82b838bbe8a3aa19bd3c8beb38963f"
+    },
+    "crates/quark-ui/assets/studio/archive.svg": {
+      "bytes": 394,
+      "git_blob_sha1": "7bc5eb2aab040fc41004e1e278b6e06850fad928",
+      "mode": "100644",
+      "sha256": "6d487e2c88276f6c88de13e3b725a1c59d772f86d7b881701a40f01b275ae46a"
+    },
+    "crates/quark-ui/assets/studio/arrow-down-up.svg": {
+      "bytes": 455,
+      "git_blob_sha1": "04cb3a535dfee94f6190413ac1bc90381234b942",
+      "mode": "100644",
+      "sha256": "6aaf945a768d74eeb41076c397732562b568b466b789a918e3e07b9b76d0a317"
+    },
+    "crates/quark-ui/assets/studio/box-arrow-down.svg": {
+      "bytes": 544,
+      "git_blob_sha1": "bf33d514007632c52e7e32857bdef45332a9cb7a",
+      "mode": "100644",
+      "sha256": "817935b6d690d0644d5be69bff6b5a18ca1a31e9d7ca13254e98d35c6ccfafc0"
+    },
+    "crates/quark-ui/assets/studio/check-circle.svg": {
+      "bytes": 369,
+      "git_blob_sha1": "016f6072a0d1ebca3de7d4f501d37f1ae0adaddb",
+      "mode": "100644",
+      "sha256": "ddad2cb113b8e3c21deea3ae876e7790982b246df345f8f03451218e1ea3a711"
+    },
+    "crates/quark-ui/assets/studio/check-lg.svg": {
+      "bytes": 321,
+      "git_blob_sha1": "63a8a3df98b5685595906cdd692dbf4d0ec84147",
+      "mode": "100644",
+      "sha256": "7da7a7d45bfd97e9069b1713283e0cb049ccdbf3affa0dee08abc8dfcd6b5c72"
+    },
+    "crates/quark-ui/assets/studio/check-square-fill.svg": {
+      "bytes": 376,
+      "git_blob_sha1": "cbb56edc194b476769c7a06b0564ec331e5ce198",
+      "mode": "100644",
+      "sha256": "9fe821aaca9e9679c3e73b9379c2d474435a1cdc15cf27b488926dd340b542a7"
+    },
+    "crates/quark-ui/assets/studio/chevron-down.svg": {
+      "bytes": 289,
+      "git_blob_sha1": "a2819073a586a04ec486e5782b6da0f9fbeedbaa",
+      "mode": "100644",
+      "sha256": "6c98af73d9cd64d0f4ae890c40566a436a1cc904af93c283e52111af2d4ba44c"
+    },
+    "crates/quark-ui/assets/studio/chevron-left.svg": {
+      "bytes": 288,
+      "git_blob_sha1": "5bcc1bb5e5add086376c165850dc1e29d3c61f6a",
+      "mode": "100644",
+      "sha256": "c32f6f19abe408161e3765109ff63c7a3d88e22c0dbcc28ad1917482aae13df2"
+    },
+    "crates/quark-ui/assets/studio/chevron-right.svg": {
+      "bytes": 290,
+      "git_blob_sha1": "ab39af8346e34ca94691b184c3977bc29ba20efe",
+      "mode": "100644",
+      "sha256": "51b9c4168b12b378acde3131234ffe2b2fa5ed3c80a944a7dc864bb515b469cf"
+    },
+    "crates/quark-ui/assets/studio/clock-history.svg": {
+      "bytes": 941,
+      "git_blob_sha1": "f685e10a1d416665a7a16985cf8df3d952fd5648",
+      "mode": "100644",
+      "sha256": "4e379874f5bc65478455eea51815638c24a0041b087149ffbc7d243535d4d829"
+    },
+    "crates/quark-ui/assets/studio/clock.svg": {
+      "bytes": 305,
+      "git_blob_sha1": "31c3c64cd43b33292c14b593905323610153c012",
+      "mode": "100644",
+      "sha256": "5089328eea73934d1bf98b30e2f111c983f1455243b06095b1454a36c462e7b2"
+    },
+    "crates/quark-ui/assets/studio/dash.svg": {
+      "bytes": 200,
+      "git_blob_sha1": "c3834b4093fea137fb0b35bf2a49fd93cb3c58f1",
+      "mode": "100644",
+      "sha256": "bef4ce3e81a16cb8e0b935d0b9c235c83be59f9f0db6665bb5b4efe1ecee5eaf"
+    },
+    "crates/quark-ui/assets/studio/exclamation-circle.svg": {
+      "bytes": 341,
+      "git_blob_sha1": "f3befe03d1f87028fe1decd30fc6f0dafd181d6c",
+      "mode": "100644",
+      "sha256": "be9d234f5022e1832f798f6b73876d9e3acdf4e0686f6467fe104fc15d88381f"
+    },
+    "crates/quark-ui/assets/studio/eye.svg": {
+      "bytes": 519,
+      "git_blob_sha1": "393b485db1a070dd63def35a10177ab9b56effaa",
+      "mode": "100644",
+      "sha256": "2f3f390d1bb389b753f9183cfac653e3358f9b4a11313ae0dfe968a917f82be2"
+    },
+    "crates/quark-ui/assets/studio/file-earmark-zip.svg": {
+      "bytes": 573,
+      "git_blob_sha1": "f5f8ccc0e5c832c8f1a946eb6427e3ba2705fca6",
+      "mode": "100644",
+      "sha256": "e96540089a64af858a7442b807050a7f39f75de390fec2b6cd6bf53f3cb2d819"
+    },
+    "crates/quark-ui/assets/studio/file-earmark.svg": {
+      "bytes": 294,
+      "git_blob_sha1": "d8d8774d170138a5cc8da53a690e0479e134ca80",
+      "mode": "100644",
+      "sha256": "00aa29cf6c7e47245a2d1ca06dda98da1085834dc6780043906745b48e3d0123"
+    },
+    "crates/quark-ui/assets/studio/folder-fill.svg": {
+      "bytes": 428,
+      "git_blob_sha1": "113350c0f7eb0da64e231a524992c5eb60fbe9e4",
+      "mode": "100644",
+      "sha256": "2004fd9a5116e2b5ac3652a6b345d3ff7a7979edab0c5e79403b8003cb9c021d"
+    },
+    "crates/quark-ui/assets/studio/folder2-open.svg": {
+      "bytes": 619,
+      "git_blob_sha1": "7ffbb54920ce335c1ac36d692c0a68b7061c05d1",
+      "mode": "100644",
+      "sha256": "0cc38b0197cb7f3c1e8dc08027528cafef4100b5eb2bc508ae69653ff2837556"
+    },
+    "crates/quark-ui/assets/studio/gear.svg": {
+      "bytes": 1507,
+      "git_blob_sha1": "30cfaa386f63aa10eefaf7d32ee47570b1d0ebc3",
+      "mode": "100644",
+      "sha256": "0f480fcb1400c05fe3eb44006e3effd5d4c6c35402b045f8fa5529afc033b62a"
+    },
+    "crates/quark-ui/assets/studio/grid.svg": {
+      "bytes": 856,
+      "git_blob_sha1": "eebab73046dbae08bc19a31d06e8653ae9fc5101",
+      "mode": "100644",
+      "sha256": "b37fb9dc4c05781587fc2a25281cdde502467332ada2faabb8d5f1561e0c1f44"
+    },
+    "crates/quark-ui/assets/studio/info-circle.svg": {
+      "bytes": 460,
+      "git_blob_sha1": "e2b50eb5fba604b1096afe8c759f661563860963",
+      "mode": "100644",
+      "sha256": "94836458bf63431ff37c41dedc6818270fd7ec72a9fb2da917ef2d00968f97ca"
+    },
+    "crates/quark-ui/assets/studio/layout-three-columns.svg": {
+      "bytes": 371,
+      "git_blob_sha1": "7117f074f997656762a7f0788c8fb4a47aeffb9f",
+      "mode": "100644",
+      "sha256": "90798b8ff49a2bda6910ac8eaabf137de338551e51212c379a4aa719ffbb87c7"
+    },
+    "crates/quark-ui/assets/studio/lightning.svg": {
+      "bytes": 383,
+      "git_blob_sha1": "d2faa0fbfa3d2f5b565b0ffbef8d3baafa7c3a44",
+      "mode": "100644",
+      "sha256": "43c3eb1182b00b3c155b584b859086926e79f7cd48e0842fb594420613aba4f1"
+    },
+    "crates/quark-ui/assets/studio/list-ul.svg": {
+      "bytes": 441,
+      "git_blob_sha1": "f1cc202cab3a10999df9e757f381f5b44c15c0ba",
+      "mode": "100644",
+      "sha256": "9934cbd5cc63ece4b6536cb80e0ddf8c7e768787a4f1f6948b9e636900e9b865"
+    },
+    "crates/quark-ui/assets/studio/palette.svg": {
+      "bytes": 789,
+      "git_blob_sha1": "1cd490fd3d4ef25362b682a91afd5e372cfa37ac",
+      "mode": "100644",
+      "sha256": "8a9fa8b6118741a3322c71bfac9ff9d1bbde838dc1ebe4d029bd7345e686d59c"
+    },
+    "crates/quark-ui/assets/studio/plus-circle.svg": {
+      "bytes": 333,
+      "git_blob_sha1": "2832373563e3c8fc672d59b3337f79feebd9ca0e",
+      "mode": "100644",
+      "sha256": "54ac0b12d17d4f0c87dfb3bead545ad41263bde4cf8d960263bfd3a9c64198ee"
+    },
+    "crates/quark-ui/assets/studio/plus.svg": {
+      "bytes": 244,
+      "git_blob_sha1": "9012271f996da1a508c8cec6a7f275b6ce767b8e",
+      "mode": "100644",
+      "sha256": "2c987409ea9cded4f59e67fc873a72fe3eb1bacc17160a07f250c09970364630"
+    },
+    "crates/quark-ui/assets/studio/search.svg": {
+      "bytes": 315,
+      "git_blob_sha1": "331805416f623bf915f85c39265c0c3f053e8e07",
+      "mode": "100644",
+      "sha256": "dd6f471f48724227dfde72d6253a98023d4b734d06b90a3d932cf698e3aaa1c9"
+    },
+    "crates/quark-ui/assets/studio/sliders.svg": {
+      "bytes": 485,
+      "git_blob_sha1": "c64a06cac5fb4a1ea4952e8deaf75d00d2cde8bb",
+      "mode": "100644",
+      "sha256": "38986f0874b63e3a34e5f489a39b23579f31cbd0c43b79d17e95b50312ac21fc"
+    },
+    "crates/quark-ui/assets/studio/square.svg": {
+      "bytes": 284,
+      "git_blob_sha1": "0f086dee994e3a1f70988014674f4e6a99d9165f",
+      "mode": "100644",
+      "sha256": "50f7e9c5940d7a71263a597233b92f396ceea7b8765ab7480625c49506d10c9b"
+    },
+    "crates/quark-ui/assets/studio/trash.svg": {
+      "bytes": 539,
+      "git_blob_sha1": "3020264c97014ff406c93c42ce44635e3700b786",
+      "mode": "100644",
+      "sha256": "f98873b3700113e8cbf775d0c812d124fdf7cb06a355a82dd4206c51479f3462"
+    },
+    "crates/quark-ui/assets/studio/universal-access-circle.svg": {
+      "bytes": 506,
+      "git_blob_sha1": "e5ea9361c6bb96159992b5460dcebddce9ec113b",
+      "mode": "100644",
+      "sha256": "b1aeae1f294045a11c08e41dc2b38b6bed89a9fa3356873611c75d71b6b17960"
+    },
+    "crates/quark-ui/assets/studio/universal-access.svg": {
+      "bytes": 400,
+      "git_blob_sha1": "0d0d6efda4c17f8768f1e110154d8947332f8890",
+      "mode": "100644",
+      "sha256": "7075103c69398295c2e7f3c9f126243a3e717cf3f88774ce7e0333157e4b4a24"
+    },
+    "crates/quark-ui/assets/studio/x-circle.svg": {
+      "bytes": 420,
+      "git_blob_sha1": "0e8c641aceeba21f1542769b9158608798e372d0",
+      "mode": "100644",
+      "sha256": "39d34f09f6433c903a675ec5e4fc34f693bfba833354f052152aa0958354f6f5"
+    },
+    "crates/quark-ui/assets/studio/x-lg.svg": {
+      "bytes": 308,
+      "git_blob_sha1": "b689cbb4d8d611342a3099e76dfc845ffd14d108",
+      "mode": "100644",
+      "sha256": "5ac6965c9989afaad195dc0fe739bd7443a7e94e52f8530b9b7d664d20c5d9e5"
+    },
+    "crates/quark-ui/src/additional_model_tests.rs": {
+      "bytes": 14221,
+      "git_blob_sha1": "5ba5a2cff75d03f35b0053662c1f08fdf7fcfb1e",
+      "mode": "100644",
+      "sha256": "b94dd12d9988bc2c9baf9c3d68bff9bde84190dd43b68411e748b5311c4446ba"
+    },
+    "crates/quark-ui/src/archive_picker.rs": {
+      "bytes": 7008,
+      "git_blob_sha1": "9daa33ca59ca0093f4570152e9de3a9fa2cfba89",
+      "mode": "100644",
+      "sha256": "1f161698c6f6d52558022fe2bb813439d86236a4a9b3e42cde305581c2104235"
+    },
+    "crates/quark-ui/src/bin/probe.rs": {
+      "bytes": 629,
+      "git_blob_sha1": "c7b0430a2d827e41757dfc3348ed600e4b5436de",
+      "mode": "100644",
+      "sha256": "04bec149ec6db0876588c1fcc9663c937a339f9737d83b0fb4de6c5ac5a00126"
+    },
+    "crates/quark-ui/src/commands.rs": {
+      "bytes": 16782,
+      "git_blob_sha1": "987956cfee0a937df3638e9eb7c273e682f76e29",
+      "mode": "100644",
+      "sha256": "4fb52ca6cdcdc8762db56538bc0c11fdb234cb6fb1416e8f82f4ce5a550c1979"
+    },
+    "crates/quark-ui/src/desktop.rs": {
+      "bytes": 106546,
+      "git_blob_sha1": "2cac7d794f549737f5b371d4b9f9176d16d63f1d",
+      "mode": "100644",
+      "sha256": "56695e03c0e325d9d6c414852820b5a1012947fbc551f508f7427a17fd96289e"
+    },
+    "crates/quark-ui/src/external_drop.rs": {
+      "bytes": 6607,
+      "git_blob_sha1": "77b675770d56fe1313aa6815125bf4facbbf88d4",
+      "mode": "100644",
+      "sha256": "592e9601e7294cea38257f611fd7269453cfc77d5e9c5e39718d6ef3cb1e1398"
+    },
+    "crates/quark-ui/src/format_contract.rs": {
+      "bytes": 24974,
+      "git_blob_sha1": "ee137807f5b00162f5151e8d767037843e3d6dee",
+      "mode": "100644",
+      "sha256": "af46c277851faa78110a5eaeebc16202ae9cc09bbc8e893fba0ab5b04f749632"
+    },
+    "crates/quark-ui/src/i18n.rs": {
+      "bytes": 12423,
+      "git_blob_sha1": "bc16f9c29ce059069abd73994b3bf13e98f486ed",
+      "mode": "100644",
+      "sha256": "bd3bb6812c66f3dd80f424a3edb906a09369324fc4f6c5af75fe675ebe3ed7da"
+    },
+    "crates/quark-ui/src/i18n_catalog.rs": {
+      "bytes": 263923,
+      "git_blob_sha1": "5ac059be05b734202adc006711d999f85396782a",
+      "mode": "100644",
+      "sha256": "bebd6611c38f0d20d01f20e0b022b355db34b9910211556606d2da301511db86"
+    },
+    "crates/quark-ui/src/layout.rs": {
+      "bytes": 6603,
+      "git_blob_sha1": "66310d58516ec4d1dc9b5032e96727d5f9fe601a",
+      "mode": "100644",
+      "sha256": "ef9cd9080b565c4260176f5fd641a3b02a17dbf09f4dd2cd074faa7f0c79d38a"
+    },
+    "crates/quark-ui/src/lib.rs": {
+      "bytes": 1099,
+      "git_blob_sha1": "33dcf3191a502602e6a46d09816d25cc0e63049c",
+      "mode": "100644",
+      "sha256": "595e8e2287c5ea0f4d7968548fcf1b60bad391f73ec0d4ca8096a6859c32a857"
+    },
+    "crates/quark-ui/src/mac_native_chrome.rs": {
+      "bytes": 18239,
+      "git_blob_sha1": "9ff00839e5b214751f92030801762a46d123fa56",
+      "mode": "100644",
+      "sha256": "605dd11e022bf7af57d01ed6bc5529138f7e5ef94f6219e50712fe48b14606c4"
+    },
+    "crates/quark-ui/src/marquee.rs": {
+      "bytes": 8673,
+      "git_blob_sha1": "88f9702dd1eba07d155e25fc27c7fef5f8ac8ffe",
+      "mode": "100644",
+      "sha256": "d0928e9902a0e7d914b68e5a50337a9b1fc3a9fc5b6f87b4a77e5e4511500525"
+    },
+    "crates/quark-ui/src/marquee_integration.rs": {
+      "bytes": 16609,
+      "git_blob_sha1": "12b210b1244c74d90b2c4aac9b40e3db0c176784",
+      "mode": "100644",
+      "sha256": "be1320687975018bb021cee08c58386d441f644b22a2af7286dcdcc725fee21e"
+    },
+    "crates/quark-ui/src/model.rs": {
+      "bytes": 98967,
+      "git_blob_sha1": "68fdea254935ab57bfe324f4ab2cc084dbbe07b5",
+      "mode": "100644",
+      "sha256": "7eb015a81593f538c699816841ab54d107b863fcec545c102797e72b15de4702"
+    },
+    "crates/quark-ui/src/operation_progress.rs": {
+      "bytes": 5902,
+      "git_blob_sha1": "eb6167b6655d228e55f55f713ecadaf3170c88ad",
+      "mode": "100644",
+      "sha256": "a749bc8e24900d7576af884c9582db810ea818cd2b63920c548b26d27a475ca1"
+    },
+    "crates/quark-ui/src/search.rs": {
+      "bytes": 9522,
+      "git_blob_sha1": "35ec2fffc56d5e266614b53791c1e2b52e08ad2d",
+      "mode": "100644",
+      "sha256": "e393637dc135d59fc7472a4905f1c2c4971a0db9379c2c52a3245094fd14473e"
+    },
+    "crates/quark-ui/src/selected_inputs.rs": {
+      "bytes": 9223,
+      "git_blob_sha1": "47b9bed9ddfdefa5d761eb7e355920930f76060e",
+      "mode": "100644",
+      "sha256": "84e94cdc6f9abdbf432e49d29fb5f602e80fa9676a61d2875da5e005a693a2b4"
+    },
+    "crates/quark-ui/src/startup.rs": {
+      "bytes": 4577,
+      "git_blob_sha1": "4e328799ec905c21d676612e38037909f4055c49",
+      "mode": "100644",
+      "sha256": "dc1f48f88fcc096fc520191bf6743bc8622e75a56a62f6cbd662f24388d83fdd"
+    },
+    "crates/quark-ui/src/studio_icons.rs": {
+      "bytes": 4333,
+      "git_blob_sha1": "0c59e5068c43f2fdf83c4a4354544b5cd24d5e9b",
+      "mode": "100644",
+      "sha256": "f3e051375e76c3f7799d77e30cb83d1ae297c35d46aea1539d64c6839cedbd5d"
+    },
+    "crates/quark-ui/src/studio_pages.rs": {
+      "bytes": 148108,
+      "git_blob_sha1": "2dd66a3dc2cef8fb6588438e463c0546c27dd88e",
+      "mode": "100644",
+      "sha256": "799fc7e32b68750383c61f9272ba086443ef6fe441472e13548b2bbaa9bf7f00"
+    },
+    "crates/quark-ui/src/studio_shell.rs": {
+      "bytes": 99527,
+      "git_blob_sha1": "9afa056fda4edf0857430bb6434fae1b484e98c0",
+      "mode": "100644",
+      "sha256": "be9505339c01518624a9c7f71dba0a73547ffdb899dd791b736b1434be993543"
+    },
+    "crates/quark-ui/src/system_appearance.rs": {
+      "bytes": 17334,
+      "git_blob_sha1": "ef41437aeec041eba5ee71ee2de296f95452b1fd",
+      "mode": "100644",
+      "sha256": "2b8981291f57599c85c0df8c5b891725148aabf53d70ced9fbcc63cdee22247e"
+    },
+    "crates/quark-ui/src/workspace.rs": {
+      "bytes": 8572,
+      "git_blob_sha1": "637191d7e37381e2faffeb6eb474264eb363432f",
+      "mode": "100644",
+      "sha256": "7d89be2bbd4ed70931d30310be31c78231d55358db03e97a4876afd010112045"
+    },
+    "crates/quark-ui/src/workspace_persistence.rs": {
+      "bytes": 60269,
+      "git_blob_sha1": "6691730b52755930290d95d3abb8a655bd09d079",
+      "mode": "100644",
+      "sha256": "43eeb8c9901471dc138df7fcc73db91080ff6c456dc7113f2dce941c6028dac5"
+    },
+    "docs/architecture-v0.1.md": {
+      "bytes": 11622,
+      "git_blob_sha1": "ad3106bd89a7b4c538542ec7b5f3ab01d4968b52",
+      "mode": "100644",
+      "sha256": "8d64bc9169b37a8845804169e986075573180df6111568cc707674027f03d5cd"
+    },
+    "docs/benchmark-summary.csv": {
+      "bytes": 609,
+      "git_blob_sha1": "1e51aebd837cb38bd55cbb950a0c2de4476c6727",
+      "mode": "100644",
+      "sha256": "207d8602611ebda1fb83aa1ac29be3f7b2f7bcbe0fa158e181d7b567a668a5fa"
+    },
+    "docs/benchmark-windows-summary.csv": {
+      "bytes": 2933,
+      "git_blob_sha1": "b49fd3b04714b57822a67dd8478474f1c0f7dac6",
+      "mode": "100644",
+      "sha256": "89205c1fd1886cb95ff9b5e899da96f7016de3b1c9a60e48f9633aacca823403"
+    },
+    "docs/benchmarks-windows.md": {
+      "bytes": 5484,
+      "git_blob_sha1": "cc5a83eedfa75e27ba0527b28e4df02b04b9cd10",
+      "mode": "100644",
+      "sha256": "5d14bd60dec32a8fcfdf6e7c824e931c2aa181d129be3c4584333826c16a710e"
+    },
+    "docs/benchmarks.md": {
+      "bytes": 3425,
+      "git_blob_sha1": "e62f6bcfa91ecc254df8911b3bb4db7877acb7f8",
+      "mode": "100644",
+      "sha256": "d0c86b09274a558f9f366b6aa7b39bf5a4a0068da37c3c25b0137bcabc029c63"
+    },
+    "docs/compound-tar-memory.md": {
+      "bytes": 6011,
+      "git_blob_sha1": "bb67b93c960c44995d4ef3ac4b547a1678feaef2",
+      "mode": "100644",
+      "sha256": "07e1b6eb8784096708d761a18bc36bcb6c988b9df94d7f17e2cbe1c912663711"
+    },
+    "docs/compressed-cli.md": {
+      "bytes": 7166,
+      "git_blob_sha1": "a7e2d68c7c046a6ab3ca6f4a3a641590ad33d673",
+      "mode": "100644",
+      "sha256": "0bf3210a0fea44e10285f7ee82505721b24caf9c8491a31ae176c345f8541b6d"
+    },
+    "docs/module-contracts.md": {
+      "bytes": 5122,
+      "git_blob_sha1": "2e6a179b3675983ae03482b02849382d74c1526a",
+      "mode": "100644",
+      "sha256": "fd7de9306fa180ad7ad923d772431e9a0a350f56bf99d05801910c43308f69cc"
+    },
+    "docs/release-inventory.md": {
+      "bytes": 6457,
+      "git_blob_sha1": "e1c2ecb836044643baba29ea02d2ff3b2b47f6f8",
+      "mode": "100644",
+      "sha256": "7a1fdbf81ff9c6710501efd4b44a82d8fbaecdba3b7d10a6aa72d835ef02bb13"
+    },
+    "docs/tar-dialect-expansion.md": {
+      "bytes": 5011,
+      "git_blob_sha1": "a6c512407c98e833b3f6814d5a7aab6a4bdf42d7",
+      "mode": "100644",
+      "sha256": "a553ded3b28068e10639fa3cd7b134090206e331fa5cefb8d7dfd8b583e0ddfc"
+    },
+    "docs/tar-foundation.md": {
+      "bytes": 3317,
+      "git_blob_sha1": "e711360777a39662f7441868a0c8f6be12f290ea",
+      "mode": "100644",
+      "sha256": "a8e64f08706b0a4690894b8f6e03077e6f941eb6b6227cbe0f9c22ca027a1835"
+    },
+    "platform/macos/.gitattributes": {
+      "bytes": 85,
+      "git_blob_sha1": "64674f34b43e4a90031c118012b2488b87276ceb",
+      "mode": "100644",
+      "sha256": "d5fa371a6eebe673a4ae9d1f1c1f53c271a4a5be1489b65e4bebff5373d9a398"
+    },
+    "platform/macos/Info.plist": {
+      "bytes": 1203,
+      "git_blob_sha1": "c637f6e338e2628ad7112102d590191815ffcad6",
+      "mode": "100644",
+      "sha256": "3f350e3064b69e2dee77ced5ce74ab0903f6302d0b4b6b4919f3dc21add51244"
+    },
+    "platform/macos/apfs_probe.c": {
+      "bytes": 8190,
+      "git_blob_sha1": "a2087cd0ffc0a7f09e341c57ae50e3cdec17f20d",
+      "mode": "100644",
+      "sha256": "ca9f5e7616652b20946641402bebcfd64375e91857cd9cd6eb0f749956391d2f"
+    },
+    "platform/macos/package.sh": {
+      "bytes": 12574,
+      "git_blob_sha1": "d298c0afb4c8e68594a6c47e2acb7372f710df42",
+      "mode": "100755",
+      "sha256": "bab094cad91780a1c475d2d68913f19995621022a1c180d63b5a6a72c2b90c25"
+    },
+    "platform/macos/preflight.sh": {
+      "bytes": 1021,
+      "git_blob_sha1": "b5a4597ad197f2d90c9777f06fb00e91ffd393fd",
+      "mode": "100755",
+      "sha256": "e6f3e815c803c9bb3449876a6fb4327d72dcb05241b9771c5a9e55f8a7483231"
+    },
+    "platform/macos/run-apfs-probe.sh": {
+      "bytes": 792,
+      "git_blob_sha1": "eac60cfd9dfa393a366a3a4ece7d07fa3873fab4",
+      "mode": "100755",
+      "sha256": "5689eb45b1fcb54c14bc887576947f4b7ecf438fe7f7983392d94825e5a0cf9c"
+    },
+    "platform/macos/run-package-smoke.sh": {
+      "bytes": 7563,
+      "git_blob_sha1": "0690d72c7491c4a9f1401ddecf12f8cff616dbef",
+      "mode": "100755",
+      "sha256": "c573cbe9a5dbdd1647dd955cba24b02a70aef71a80b36055205f9361270b662b"
+    },
+    "platform/windows/Build-Installer.ps1": {
+      "bytes": 1996,
+      "git_blob_sha1": "c5256a99de9dfec529d65d2d88411cbfbee5ddd7",
+      "mode": "100644",
+      "sha256": "b8b8c2aeb2ab309c139be201c4eaa877e8c8ee8943689a32f2bf4fa3f3499cba"
+    },
+    "platform/windows/Probe-Ntfs.ps1": {
+      "bytes": 8252,
+      "git_blob_sha1": "2712e5be54f7b0ec75bf493d2fb066e109307f9a",
+      "mode": "100644",
+      "sha256": "dfd1e461f2b15b9594ad5c4562a86a5ef99769efc73f34102db87c89bbcd9d20"
+    },
+    "platform/windows/Quark.nsi": {
+      "bytes": 17800,
+      "git_blob_sha1": "2aa038d5e0d3ef8a75261117376df42534e4c1aa",
+      "mode": "100644",
+      "sha256": "08e85d0dac890e53ca7f1cb9ef228316c68f4e48232a653077629339a2a9c72c"
+    },
+    "platform/windows/Signature-Gate.ps1": {
+      "bytes": 1839,
+      "git_blob_sha1": "2dcbafbefc308d30696e6636c2a10d4ea13dea37",
+      "mode": "100644",
+      "sha256": "f9bea87179a8a64aa85a36a8e2612702aba4dae1ef9b2c507b1f05a8ec62c835"
+    },
+    "platform/windows/Test-Scaffold.ps1": {
+      "bytes": 8025,
+      "git_blob_sha1": "258ff5674598c1a6c2d1186e6300b2eef2283a35",
+      "mode": "100644",
+      "sha256": "bc98531bbf710c7c049a660c57cd3fbc0664fa16f5cd4499b71fcb172cd7944f"
+    },
+    "platform/windows/Test-Transaction.ps1": {
+      "bytes": 2946,
+      "git_blob_sha1": "96121d51c217b38de3c91fd5cfd85197f6dd870f",
+      "mode": "100644",
+      "sha256": "16810862694d3fec1433619c53ebc790bcacf1801137080fbd78a9349c15e91d"
+    },
+    "platform/windows/Transaction-Fixture.nsi": {
+      "bytes": 3851,
+      "git_blob_sha1": "9680b521643d111dedcff8c2c9a15387c5ea3562",
+      "mode": "100644",
+      "sha256": "5051e13cb4d889f20e49a9fbdf91c7c0422cbb16e67b79c3e8474d9b5061006f"
+    },
+    "platform/windows/TransactionPolicy.nsh": {
+      "bytes": 2098,
+      "git_blob_sha1": "ceb5696f6243bb2881528663bc6c8827af9e77a7",
+      "mode": "100644",
+      "sha256": "760081b41e9407f0bbec5f7dc7bce45c09ee87ac2c308e00a2868a1ab2e63918"
+    },
+    "platform/windows/Verify-Release.ps1": {
+      "bytes": 1346,
+      "git_blob_sha1": "3075268b20b8fc5b15c19b1c68d6ed8c3618c3f6",
+      "mode": "100644",
+      "sha256": "5d3eda34680f0fc11ae372f97f97c86e7a70e3844ce9d5d550a5dab631bbec16"
+    },
+    "tools/generate_unicode9_casefold.py": {
+      "bytes": 2881,
+      "git_blob_sha1": "f53dcaef5526db23cd3b42107aff7e3f53335209",
+      "mode": "100644",
+      "sha256": "6f933e70acf7b0ef5978e20dc02104d805e6eb61fac034d2ad85affde2f601c5"
+    },
+    "tools/release_inventory.py": {
+      "bytes": 13282,
+      "git_blob_sha1": "3981ade3ec727ca1d2758d465b0ac1b374bddbf7",
+      "mode": "100644",
+      "sha256": "fefbf9f6550f71cd7b3511ddef221335876b33807c0afb7e81c48015f762aaf4"
+    },
+    "tools/test_release_inventory.py": {
+      "bytes": 8119,
+      "git_blob_sha1": "ea116db9d01bd5b3e6eec05d9a16fdb81b728042",
+      "mode": "100644",
+      "sha256": "1521017897e4415fdd7ada10564acb987861ef79d529dd6fc05b2583d6352e2a"
+    }
+  },
+  "scope": "Exact 191-file source snapshot independently verified and tested before this documentation-only update. This inventory excludes the later README and new documentation changes; it is not the Git tree of the eventual documentation commit or the corresponding source of CLI beta.2.",
+  "source_file_count": 191,
+  "source_tree_git_sha1": "cff9d455df553e30808a94536204925e1df46601"
+}

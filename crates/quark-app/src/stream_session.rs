@@ -102,13 +102,13 @@ impl StreamSession {
             return Err(err("Zstandard support is not enabled"));
         }
         let raw_name = payload_name(path, format)?;
-        let source = CompressedSource::open(path, &|| !control.cancelled()).map_err(err)?;
+        let source = CompressedSource::open(path, &|| control.ready()).map_err(err)?;
         match format {
-            StreamFormat::Gzip => source.probe_gzip(&|| !control.cancelled()).map_err(err)?,
+            StreamFormat::Gzip => source.probe_gzip(&|| control.ready()).map_err(err)?,
             StreamFormat::Zstd => {
                 #[cfg(feature = "zstd-streams")]
                 source
-                    .probe_zstd(Limits::default().max_file_bytes, &|| !control.cancelled())
+                    .probe_zstd(Limits::default().max_file_bytes, &|| control.ready())
                     .map_err(err)?;
                 #[cfg(not(feature = "zstd-streams"))]
                 return Err(err("Zstandard support is not enabled"));
@@ -136,6 +136,16 @@ impl StreamSession {
     pub fn entry(&self) -> &StreamEntry {
         &self.entry
     }
+    pub(super) fn check_source(&self, control: &Control) -> Result<()> {
+        control.check()?;
+        self.source.ensure_source_unchanged().map_err(err)?;
+        control.check()
+    }
+    pub(super) fn retained_heap_bytes(&self) -> usize {
+        self.source
+            .retained_heap_bytes()
+            .saturating_add(self.entry.raw_name.capacity())
+    }
     fn copy(
         &self,
         out: &mut dyn Write,
@@ -143,12 +153,18 @@ impl StreamSession {
         accept: &dyn Fn(u64) -> bool,
     ) -> Result<StreamVerification> {
         let cap = Limits::default().max_file_bytes;
-        let mut counted = CountWriter { sink: out, control };
-        match self.format {
+        control.note_plan(1, None);
+        let member = control.begin_member(&self.entry.raw_name, None);
+        let mut counted = CountWriter {
+            sink: out,
+            control,
+            member: Some(&member),
+        };
+        let result = match self.format {
             StreamFormat::Gzip => {
                 let bytes = self
                     .source
-                    .copy_gzip(cap, &mut counted, &|| !control.cancelled(), accept)
+                    .copy_gzip(cap, &mut counted, &|| control.ready(), accept)
                     .map_err(err)?;
                 Ok(StreamVerification {
                     bytes,
@@ -160,7 +176,7 @@ impl StreamSession {
                 {
                     let (bytes, integrity) = self
                         .source
-                        .copy_zstd(cap, &mut counted, &|| !control.cancelled(), accept)
+                        .copy_zstd(cap, &mut counted, &|| control.ready(), accept)
                         .map_err(err)?;
                     let integrity = match integrity {
                         ZstdIntegrity::FrameChecksumVerified => {
@@ -175,11 +191,15 @@ impl StreamSession {
                 #[cfg(not(feature = "zstd-streams"))]
                 Err(err("Zstandard support is not enabled"))
             }
+        };
+        if result.is_ok() {
+            member.finish();
         }
+        result
     }
     pub fn verify(&self, control: &Control) -> Result<StreamVerification> {
         control.check()?;
-        self.copy(&mut io::sink(), control, &|_| !control.cancelled())
+        self.copy(&mut io::sink(), control, &|_| control.ready())
     }
     pub fn extract_file(
         &self,
@@ -276,13 +296,16 @@ pub fn create_stream(
     let size = s.meta.len();
     let publication = quark_core::publish_new_file(&output, control.cancellation(), |file| {
         let result = (|| -> Result<()> {
+            control.note_plan(1, Some(size));
+            let member = control.begin_member(s.name.as_bytes(), Some(size));
             let mut src = open_regular(s)?;
             let mut bounded = BoundedReader {
                 source: &mut src,
                 control,
                 remaining: size,
+                member: Some(&member),
             };
-            let keep = || !control.cancelled();
+            let keep = || control.ready();
             let n = match format {
                 StreamFormat::Gzip => {
                     let mut writer =
@@ -321,6 +344,7 @@ pub fn create_stream(
             // creation callback, while the original regular handle is held.
             drop(open_regular(s)?);
             control.check()?;
+            member.finish();
             Ok(())
         })();
         result.map_err(|e| e.to_string())

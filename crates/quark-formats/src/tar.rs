@@ -473,6 +473,16 @@ impl TarArchive {
     pub fn source_file(&self) -> &File {
         &self.handle
     }
+    /// Recorded size of the held source; use within a source freshness check.
+    pub fn source_size(&self) -> u64 {
+        self.stamp.len
+    }
+    /// Modeled allocated heap capacities, not OS/allocator/transient overhead.
+    pub fn retained_heap_bytes(&self) -> usize {
+        self.path
+            .capacity()
+            .saturating_add(entry_heap_bytes(&self.entries, self.entries.capacity()))
+    }
     pub fn ensure_source_unchanged(&self) -> io::Result<()> {
         let current = self.handle.metadata()?;
         #[cfg(not(windows))]
@@ -526,6 +536,13 @@ impl TarArchive {
     }
 }
 
+fn entry_heap_bytes(entries: &[TarEntry], capacity: usize) -> usize {
+    entries.iter().fold(
+        capacity.saturating_mul(std::mem::size_of::<TarEntry>()),
+        |total, entry| total.saturating_add(entry.raw_name.capacity()),
+    )
+}
+
 pub(crate) const MAX_COMPOUND_DECODED: usize = 128 * 1024 * 1024;
 pub(crate) struct MemoryTar {
     bytes: Vec<u8>,
@@ -541,6 +558,11 @@ impl MemoryTar {
     }
     pub(crate) fn entries(&self) -> &[TarEntry] {
         &self.entries
+    }
+    pub(crate) fn retained_heap_bytes(&self) -> usize {
+        self.bytes
+            .capacity()
+            .saturating_add(entry_heap_bytes(&self.entries, self.entries.capacity()))
     }
     pub(crate) fn copy_entry(
         &self,

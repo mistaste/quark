@@ -9,6 +9,9 @@ license.workspace = true
 [features]
 default = []
 desktop = ["quark-ui/desktop"]
+experimental-rar5-read = ["quark-app/experimental-rar5-read"]
+experimental-rar5-store = ["experimental-rar5-read", "quark-app/experimental-rar5-store"]
+experimental-rar5-compressed = ["experimental-rar5-store", "quark-app/experimental-rar5-compressed"]
 
 [[bin]]
 name = "quark-desktop"
@@ -20,6 +23,10 @@ quark-app = { path = "../quark-app" }
 quark-formats = { path = "../quark-formats" }
 quark-index = { path = "../quark-index" }
 quark-ui = { path = "../quark-ui", default-features = false }
+# Already locked by GPUI. Restrict backend preview to static PNG/JPEG decoders.
+png = "=0.18.1"
+zune-core = "=0.5.5"
+zune-jpeg = "=0.5.17"
 
 [dev-dependencies]
 tempfile = "3.27"

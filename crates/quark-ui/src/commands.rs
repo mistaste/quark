@@ -20,6 +20,7 @@ pub(crate) enum Command {
     Paste,
     SelectAll,
     Cancel,
+    CloseArchive,
     Close,
     Quit,
     Minimize,
@@ -33,6 +34,9 @@ pub(crate) struct CommandState {
     pub(crate) writing: bool,
     pub(crate) opening: bool,
     pub(crate) archive: bool,
+    pub(crate) archive_visible: bool,
+    pub(crate) pending_write: bool,
+    pub(crate) search_visible: bool,
     pub(crate) search_focused: bool,
     pub(crate) search_has_text: bool,
     pub(crate) search_has_selection: bool,
@@ -42,7 +46,7 @@ pub(crate) struct CommandState {
 impl CommandState {
     pub(crate) fn allows(self, command: Command) -> bool {
         let file_ready = !self.probe && !self.dialog && !self.writing;
-        let search_ready = !self.probe && !self.dialog && self.archive && !self.opening;
+        let search_ready = !self.probe && !self.dialog && self.search_visible && !self.opening;
         let editing = search_ready && self.search_focused;
         match command {
             Command::Open => file_ready,
@@ -60,11 +64,19 @@ impl CommandState {
             Command::Paste => editing,
             Command::SelectAll => editing && self.search_has_text,
             Command::Cancel => self.cancellable && !self.dialog,
+            Command::CloseArchive => {
+                file_ready
+                    && !self.opening
+                    && !self.pending_write
+                    && self.archive
+                    && self.archive_visible
+            }
             Command::Close | Command::Quit => !self.writing && !self.dialog,
             Command::Minimize | Command::Zoom => !self.dialog,
         }
     }
 
+    #[cfg(test)]
     pub(crate) fn accepts_drop(self, count: usize) -> bool {
         count == 1 && self.allows(Command::Open)
     }
@@ -84,9 +96,9 @@ impl MenuGroup {
     pub(crate) fn label(self) -> &'static str {
         match self {
             Self::App => "Quark",
-            Self::File => "File",
-            Self::Edit => "Edit",
-            Self::Window => "Window",
+            Self::File => crate::i18n::tr(crate::i18n::Key::K233),
+            Self::Edit => crate::i18n::tr(crate::i18n::Key::K328),
+            Self::Window => crate::i18n::tr(crate::i18n::Key::K329),
         }
     }
 
@@ -105,6 +117,7 @@ impl MenuGroup {
                 Command::CreateFolderStore,
                 Command::CreateMixed,
                 Command::Cancel,
+                Command::CloseArchive,
                 Command::Close,
             ],
             Self::Edit => &[
@@ -150,6 +163,7 @@ impl Command {
             Self::Paste => "menu-paste",
             Self::SelectAll => "menu-select-all",
             Self::Cancel => "menu-cancel",
+            Self::CloseArchive => "menu-close-archive",
             Self::Close => "menu-close",
             Self::Quit => "menu-quit",
             Self::Minimize => "menu-minimize",
@@ -159,28 +173,27 @@ impl Command {
 
     pub(crate) fn label(self) -> &'static str {
         match self {
-            Self::Open => "Open archive…",
-            Self::Create => "New ZIP…",
-            Self::CreateFolder => "ZIP folder…",
-            Self::CreateFast => "New ZIP (Fast; may be larger)…",
-            Self::CreateFolderFast => "ZIP folder (Fast; may be larger)…",
-            Self::CreateExperimentalFast => "New ZIP (Experimental Fast; speed/size vary)…",
-            Self::CreateFolderExperimentalFast => {
-                "ZIP folder (Experimental Fast; speed/size vary)…"
-            }
-            Self::CreateStore => "New ZIP (No compression; may be much larger)…",
-            Self::CreateFolderStore => "ZIP folder (No compression; may be much larger)…",
-            Self::CreateMixed => "New ZIP (Mixed; may be larger)…",
-            Self::Find => "Find in archive",
-            Self::Cut => "Cut search text",
-            Self::Copy => "Copy search text",
-            Self::Paste => "Paste into search",
-            Self::SelectAll => "Select search text",
-            Self::Cancel => "Cancel operation",
-            Self::Close => "Close window",
-            Self::Quit => "Quit Quark",
-            Self::Minimize => "Minimize",
-            Self::Zoom => "Zoom",
+            Self::Open => crate::i18n::tr(crate::i18n::Key::K330),
+            Self::Create => crate::i18n::tr(crate::i18n::Key::K331),
+            Self::CreateFolder => crate::i18n::tr(crate::i18n::Key::K430),
+            Self::CreateFast => crate::i18n::tr(crate::i18n::Key::K332),
+            Self::CreateFolderFast => crate::i18n::tr(crate::i18n::Key::K333),
+            Self::CreateExperimentalFast => crate::i18n::tr(crate::i18n::Key::K334),
+            Self::CreateFolderExperimentalFast => crate::i18n::tr(crate::i18n::Key::K335),
+            Self::CreateStore => crate::i18n::tr(crate::i18n::Key::K336),
+            Self::CreateFolderStore => crate::i18n::tr(crate::i18n::Key::K337),
+            Self::CreateMixed => crate::i18n::tr(crate::i18n::Key::K338),
+            Self::Find => crate::i18n::tr(crate::i18n::Key::K339),
+            Self::Cut => crate::i18n::tr(crate::i18n::Key::K340),
+            Self::Copy => crate::i18n::tr(crate::i18n::Key::K341),
+            Self::Paste => crate::i18n::tr(crate::i18n::Key::K342),
+            Self::SelectAll => crate::i18n::tr(crate::i18n::Key::K343),
+            Self::Cancel => crate::i18n::tr(crate::i18n::Key::K344),
+            Self::CloseArchive => crate::i18n::tr(crate::i18n::Key::K345),
+            Self::Close => crate::i18n::tr(crate::i18n::Key::K346),
+            Self::Quit => crate::i18n::tr(crate::i18n::Key::K347),
+            Self::Minimize => crate::i18n::tr(crate::i18n::Key::K348),
+            Self::Zoom => crate::i18n::tr(crate::i18n::Key::K349),
         }
     }
 }
@@ -375,6 +388,7 @@ mod tests {
     fn edit_commands_are_scoped_to_search_not_archive_selection() {
         let state = CommandState {
             archive: true,
+            search_visible: true,
             search_has_text: true,
             search_has_selection: true,
             ..Default::default()
@@ -406,6 +420,80 @@ mod tests {
     }
 
     #[test]
+    fn local_visible_search_keeps_shortcuts_without_an_open_archive() {
+        let state = CommandState {
+            search_visible: true,
+            search_focused: true,
+            search_has_text: true,
+            search_has_selection: true,
+            ..Default::default()
+        };
+        for command in [
+            Command::Find,
+            Command::Cut,
+            Command::Copy,
+            Command::Paste,
+            Command::SelectAll,
+        ] {
+            assert!(state.allows(command));
+            assert!(!CommandState {
+                search_visible: false,
+                ..state
+            }
+            .allows(command));
+            assert!(!CommandState {
+                dialog: true,
+                ..state
+            }
+            .allows(command));
+        }
+    }
+
+    #[test]
+    fn close_archive_is_only_the_visible_idle_active_session() {
+        let ready = CommandState {
+            archive: true,
+            archive_visible: true,
+            ..Default::default()
+        };
+        assert!(ready.allows(Command::CloseArchive));
+        assert!(MenuGroup::File.commands().contains(&Command::CloseArchive));
+        assert_ne!(Command::CloseArchive.id(), Command::Close.id());
+        for blocked in [
+            CommandState {
+                archive: false,
+                ..ready
+            },
+            CommandState {
+                archive_visible: false,
+                ..ready
+            },
+            CommandState {
+                probe: true,
+                ..ready
+            },
+            CommandState {
+                dialog: true,
+                ..ready
+            },
+            CommandState {
+                writing: true,
+                ..ready
+            },
+            CommandState {
+                opening: true,
+                ..ready
+            },
+            CommandState {
+                pending_write: true,
+                ..ready
+            },
+        ] {
+            assert!(!blocked.allows(Command::CloseArchive));
+        }
+    }
+
+    #[test]
     fn menu_groups_have_unique_commands_and_names() {
         let mut ids = std::collections::BTreeSet::new();
         for group in MenuGroup::ALL {
@@ -415,6 +503,6 @@ mod tests {
                 assert!(!command.label().is_empty());
             }
         }
-        assert_eq!(ids.len(), 20);
+        assert_eq!(ids.len(), 21);
     }
 }

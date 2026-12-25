@@ -7,6 +7,14 @@
 pub mod compound_tar;
 pub mod compressed;
 mod parallel_create;
+#[cfg(feature = "experimental-rar5")]
+mod rar5_decoder;
+#[cfg(feature = "experimental-rar5-compressed")]
+mod rar5_encoder;
+#[cfg(feature = "experimental-rar5")]
+pub mod rar5_store;
+#[cfg(feature = "experimental-rar5")]
+pub mod rar_store_writer;
 mod sirocco_writer;
 pub mod tar;
 pub use parallel_create::{PreparedSmallEntry, SmallEntryPreparer, SMALL_PARALLEL_MAX};
@@ -65,6 +73,30 @@ impl Default for OpenLimits {
     }
 }
 
+/// Categories derived from the exact existing guard observations, never private metadata values.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum SourceFailure {
+    HeldMetadataUnavailable,
+    NamedOpenUnavailable,
+    NamedMetadataUnavailable,
+    NamedIdentityUnavailable,
+    NamedIdentityDifferent,
+    NamedNotRegular,
+    HeldStampDifferent(StampDifference),
+    NamedStampDifferent(StampDifference),
+}
+
+/// Field categories only, evaluated after the original full Stamp comparison fails.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct StampDifference {
+    pub length: bool,
+    pub modified: bool,
+    pub created: bool,
+    pub identity: bool,
+    pub change_time: bool,
+    pub raw_windows_times: bool,
+}
+
 #[derive(Debug)]
 pub enum FormatError {
     Io(io::Error),
@@ -77,6 +109,7 @@ pub enum FormatError {
     Encrypted,
     MultiDisk,
     SourceChanged,
+    SourceChangedDetailed(SourceFailure),
     Cancelled,
     SizeMismatch { expected: u64, actual: u64 },
     CrcMismatch { expected: u32, actual: u32 },
@@ -97,6 +130,9 @@ impl fmt::Display for FormatError {
             Self::UnsupportedFlags(flags) => write!(f, "unsupported ZIP flags {flags:#06x}"),
             Self::Encrypted => f.write_str("encrypted entries are not supported"),
             Self::MultiDisk => f.write_str("multi-disk ZIP is not supported"),
+            Self::SourceChangedDetailed(reason) => {
+                write!(f, "archive changed; reopen the archive ({reason:?})")
+            }
             Self::SourceChanged => f.write_str("archive changed; reopen the archive"),
             Self::Cancelled => f.write_str("operation cancelled"),
             Self::SizeMismatch { expected, actual } => {
@@ -154,6 +190,26 @@ struct Stamp {
     creation_time: u64,
 }
 impl Stamp {
+    fn difference(&self, original: &Self) -> StampDifference {
+        StampDifference {
+            length: self.len != original.len,
+            modified: self.modified != original.modified,
+            created: self.created != original.created,
+            #[cfg(unix)]
+            identity: self.dev != original.dev || self.ino != original.ino,
+            #[cfg(not(unix))]
+            identity: false,
+            #[cfg(unix)]
+            change_time: self.ctime != original.ctime || self.ctime_nsec != original.ctime_nsec,
+            #[cfg(not(unix))]
+            change_time: false,
+            #[cfg(windows)]
+            raw_windows_times: self.last_write != original.last_write
+                || self.creation_time != original.creation_time,
+            #[cfg(not(windows))]
+            raw_windows_times: false,
+        }
+    }
     fn from_meta(meta: &Metadata) -> Self {
         #[cfg(unix)]
         use std::os::unix::fs::MetadataExt;
@@ -367,6 +423,12 @@ impl Archive {
         Ok(result)
     }
 
+    /// Stored archive length from the metadata accepted during original open.
+    /// This is historical metadata; the normal source guard still controls access.
+    pub fn stored_size(&self) -> u64 {
+        self.stamp.len
+    }
+
     pub fn entries(&self) -> &[Entry] {
         &self.entries
     }
@@ -375,38 +437,71 @@ impl Archive {
     /// Do not seek or read through it: archive bytes must use the positioned
     /// stream APIs. Check ensure_source_unchanged before and after provenance
     /// operations; Windows also denies concurrent write/delete sharing.
+    /// Modeled allocated heap capacities retained by this archive, excluding
+    /// allocator metadata and OS handles. This is not a process RSS metric.
+    pub fn retained_heap_bytes(&self) -> usize {
+        self.entries
+            .capacity()
+            .saturating_mul(std::mem::size_of::<Entry>())
+            .saturating_add(
+                self.locations
+                    .capacity()
+                    .saturating_mul(std::mem::size_of::<Locator>()),
+            )
+            .saturating_add(self.path.capacity())
+            .saturating_add(self.entries.iter().fold(0usize, |n, entry| {
+                n.saturating_add(entry.raw_name.capacity())
+            }))
+    }
+
     pub fn source_file(&self) -> &File {
         &self.handle
     }
 
     pub fn ensure_source_unchanged(&self) -> Result<(), FormatError> {
-        let current = self
-            .handle
-            .metadata()
-            .map_err(|_| FormatError::SourceChanged)?;
+        let current = self.handle.metadata().map_err(|_| {
+            FormatError::SourceChangedDetailed(SourceFailure::HeldMetadataUnavailable)
+        })?;
         #[cfg(not(windows))]
-        let path = fs::metadata(&self.path).map_err(|_| FormatError::SourceChanged)?;
+        let path = fs::metadata(&self.path).map_err(|_| {
+            FormatError::SourceChangedDetailed(SourceFailure::NamedMetadataUnavailable)
+        })?;
         #[cfg(windows)]
         let path = {
             // Inspect the metadata and identity from the same opened path handle.
             // This removes a redundant path lookup without omitting either check.
-            let path_handle =
-                open_regular_input(&self.path).map_err(|_| FormatError::SourceChanged)?;
-            let metadata = path_handle
-                .metadata()
-                .map_err(|_| FormatError::SourceChanged)?;
-            if same_file::Handle::from_file(path_handle).map_err(|_| FormatError::SourceChanged)?
-                != self.file_identity
+            let path_handle = open_regular_input(&self.path).map_err(|_| {
+                FormatError::SourceChangedDetailed(SourceFailure::NamedOpenUnavailable)
+            })?;
+            let metadata = path_handle.metadata().map_err(|_| {
+                FormatError::SourceChangedDetailed(SourceFailure::NamedMetadataUnavailable)
+            })?;
+            if same_file::Handle::from_file(path_handle).map_err(|_| {
+                FormatError::SourceChangedDetailed(SourceFailure::NamedIdentityUnavailable)
+            })? != self.file_identity
             {
-                return Err(FormatError::SourceChanged);
+                return Err(FormatError::SourceChangedDetailed(
+                    SourceFailure::NamedIdentityDifferent,
+                ));
             }
             metadata
         };
-        if !path.is_file()
-            || Stamp::from_meta(&current) != self.stamp
-            || Stamp::from_meta(&path) != self.stamp
-        {
-            return Err(FormatError::SourceChanged);
+        if !path.is_file() {
+            return Err(FormatError::SourceChangedDetailed(
+                SourceFailure::NamedNotRegular,
+            ));
+        }
+        let current = Stamp::from_meta(&current);
+        if current != self.stamp {
+            return Err(FormatError::SourceChangedDetailed(
+                SourceFailure::HeldStampDifferent(current.difference(&self.stamp)),
+            ));
+        }
+        let named = Stamp::from_meta(&path);
+        if named != self.stamp {
+            return Err(FormatError::SourceChangedDetailed(
+                SourceFailure::NamedStampDifferent(named.difference(&self.stamp)),
+            ));
         }
         Ok(())
     }

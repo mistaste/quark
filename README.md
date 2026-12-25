@@ -6,18 +6,32 @@
   </picture>
 </p>
 <p align="center"><strong>Archives that feel at home.</strong></p>
-<p align="center">An early source preview of a native archive manager for macOS and Windows.</p>
+<p align="center">A native Rust archive manager for macOS and Windows, in early development.</p>
 <p align="center">
-  <a href="#build-from-source">Build</a> · <a href="#supported-scope">Formats</a> · <a href="#historical-development-benchmarks">Benchmarks</a> · <a href="#license">License</a>
+  <a href="#download">Download CLI</a> · <a href="#build-from-source">Build</a> · <a href="#supported-scope">Formats</a> · <a href="#historical-development-benchmarks">Benchmarks</a> · <a href="#license">License</a>
 </p>
 
-> [!NOTE]
-> This repository is the early source preview. The interface shown below is a **separate development preview**, not the desktop build included in this source snapshot. No signed or notarized beta binaries are distributed yet.
+## Download
 
-<p align="center"><img src="assets/screenshots/mac-grid-interim.png" alt="Separate native macOS development UI preview displaying a synthetic showcase archive, not the released source-preview desktop"></p>
-<p align="center"><sub>Actual macOS native development screenshot with synthetic test files. This later interface is not yet part of the source preview.</sub></p>
+**CLI beta.2 — developer preview**
 
-Quark is a native Rust archive manager under development for Windows x64 and macOS Apple silicon. This source preview includes the shared archive engine, command-line client, and desktop source. It does not claim the latest experimental desktop designs or a signed installable release.
+- [macOS Apple silicon (arm64)](https://github.com/mistaste/quark/releases/download/v0.1.0-beta.2/quark-cli-v0.1.0-beta.2-macos-arm64.zip)
+- [Windows x64](https://github.com/mistaste/quark/releases/download/v0.1.0-beta.2/quark-cli-v0.1.0-beta.2-windows-x64.zip)
+- [Release notes, checksums and exact corresponding source](https://github.com/mistaste/quark/releases/tag/v0.1.0-beta.2)
+
+The downloads are command-line tools, not the desktop app. The macOS executable is ad hoc signed, not Developer ID signed or notarized; Windows is unsigned and requires a compatible Microsoft Visual C++ v14 x64 runtime. Clean-system and older OS compatibility are not established. Do not disable platform security controls.
+
+## Desktop source preview
+
+The repository includes the native desktop workflow, Finder-inspired browsing, list/grid/columns and Gallery views, selection, search, preview, creation, verification, extraction, and optional experimental RAR5 support. The desktop selects the first supported OS-preferred language: English, Russian, Ukrainian, Polish, German, French, Spanish, Portuguese, Turkish, Simplified Chinese or Traditional Chinese, with English fallback.
+
+**No downloadable desktop release is available.** The earlier screenshot below is a historical development preview with synthetic files; it does not depict the exact downloadable CLI or certify the current desktop source on either operating system.
+
+<p align="center"><img src="assets/screenshots/mac-grid-interim.png" alt="Historical native macOS desktop development preview using synthetic test files"></p>
+
+The exact development source snapshot passed native functional tests and strict Clippy with Rust 1.89 on both macOS (Apple silicon) and Windows (x64). These checks do not establish the behavior of a released GUI or replace interactive desktop, signing, installer and clean-host validation.
+
+See [format coverage and validation scope](docs/gui-source-scope.md) and the [tested source snapshot inventory](docs/gui-source-manifest.json).
 
 ## Build from source
 
@@ -29,6 +43,11 @@ cargo run -p quark-cli --locked -- help
 cargo test --workspace --no-default-features --locked
 cargo clippy --workspace --all-targets --no-default-features --locked -- -D warnings
 cargo run -p quark-desktop --features desktop --locked
+# Optional Zstandard and TAR.ZST support in each source build:
+cargo build -p quark-cli --features zstd-streams --locked --release
+cargo run -p quark-desktop --features desktop,quark-app/zstd-streams --locked
+# Optional experimental RAR5 read, Store and Method 1 creation:
+cargo run -p quark-desktop --features desktop,experimental-rar5-compressed --locked
 ```
 
 The desktop build is a developer preview, not an installer. Native signing, distribution and clean-host checks are separate release milestones. Do not disable your operating system's security controls to run development artifacts.
@@ -38,7 +57,8 @@ The desktop build is a developer preview, not an installer. Native signing, dist
 - ZIP and ZIP64: creation, listing and search, CRC and size verification, and staged extraction to a new destination.
 - Plain TAR: ordinary regular files/directories in the supported USTAR/PAX/GNU subset through explicit CLI routes. TAR structure and member lengths are checked; TAR does not provide a per-file payload CRC.
 - GZIP and TAR.GZ: ordinary supported single-stream/compound CLI routes with explicit integrity and bounded compound handling. Zstandard and TAR.ZST require the optional `zstd-streams` CLI feature; check the exact built binary's help.
-- RAR, 7z, encrypted, solid and multi-volume archives, and ZIP methods other than the supported Store/Deflate subset are not advertised as working production modes.
+- Experimental desktop RAR5: ordinary single-volume, non-solid algorithm version 0 regular files/directories only. Feature-gated reader and separate Store/Method 1 creation. Full integrity verification requires reading the payload; listing is header-only. Encrypted, solid, multi-volume, filtered and other unsupported profiles are refused.
+- 7z, encryption and unadmitted ZIP methods are not included in this source preview. The published CLI beta.2 includes neither RAR nor 7z.
 
 See [compressed CLI profiles](docs/compressed-cli.md) and [TAR scope](docs/tar-foundation.md). The command line and desktop may expose different supported features.
 
@@ -54,7 +74,7 @@ Quark validates the archive and selected paths, stages output instead of silentl
   <picture><source media="(prefers-color-scheme: dark)" srcset="assets/metric-mixed-winrar-dark.svg"><source media="(prefers-color-scheme: light)" srcset="assets/metric-mixed-winrar-light.svg"><img src="assets/metric-mixed-winrar-light.svg" width="250" alt="5.8× mixed ZIP verification vs WinRAR on Windows, same canonical archive"></picture>
 </p>
 
-These are selected **historical development results, 24 December 2026**, not tests of this source-preview build. The 128 MiB creation case used different compression settings and archive sizes; the verification cases used the same canonical archive. Quark was slower on several other operations. No universal speed multiplier is claimed.
+These are selected **historical development results, 24 December 2026**, not measurements of the published CLI beta.2 or this desktop source snapshot. The 128 MiB creation case used different compression settings and archive sizes; the verification cases used the same canonical archive. Quark was slower on several other operations. No universal speed multiplier is claimed.
 
 | Historical workload | Quark | Comparison |
 |---|---:|---|
@@ -70,7 +90,7 @@ See [all Windows results and conditions](docs/benchmarks-windows.md) and [all ma
 
 Quark's own software is licensed under GNU GPL v3 only; see [LICENSE](LICENSE). Third-party code and materials retain their original licenses. Existing notices are in the applicable crate directories under `third-party-notices`. The committed Cargo lockfile is not itself a complete binary distribution notice bundle. Signed/distributable binary packaging and its complete dependency and asset notice audit are separate release gates.
 
-No automatic updater or production installer is included in this source preview.
+No automatic updater or production installer is included in this source preview. The desktop binary distribution notice audit and privacy review are not complete.
 
 ## Star History
 

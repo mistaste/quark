@@ -1,5 +1,10 @@
 //! Shared archive operations used by the desktop and command-line interfaces.
 pub mod compound_tar_session;
+pub mod format_session;
+#[cfg(feature = "experimental-rar5-read")]
+mod rar5_session;
+#[cfg(feature = "experimental-rar5-read")]
+mod rar_create;
 pub mod stream_session;
 pub mod tar_session;
 pub use quark_core::ExtractionDurability;
@@ -16,12 +21,17 @@ use std::{
     path::{Path, PathBuf},
     sync::{
         atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering},
-        Arc,
+        Arc, Condvar, Mutex,
     },
 };
 
 #[derive(Debug)]
-pub struct AppError(String);
+pub struct AppError(String, Option<quark_formats::SourceFailure>);
+impl AppError {
+    pub fn source_failure(&self) -> Option<quark_formats::SourceFailure> {
+        self.1
+    }
+}
 impl fmt::Display for AppError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(&self.0)
@@ -29,26 +39,261 @@ impl fmt::Display for AppError {
 }
 impl std::error::Error for AppError {}
 fn err(e: impl fmt::Display) -> AppError {
-    AppError(e.to_string())
+    AppError(e.to_string(), None)
+}
+fn format_err(e: quark_formats::FormatError) -> AppError {
+    let reason = match &e {
+        quark_formats::FormatError::SourceChangedDetailed(reason) => Some(*reason),
+        _ => None,
+    };
+    AppError(e.to_string(), reason)
 }
 pub type Result<T> = std::result::Result<T, AppError>;
 
 /// Cancellation is shared by every worker. The progress counter advances only
 /// for successful work, so a caller never receives a fabricated success.
+pub type PauseSignal = Arc<(AtomicBool, Mutex<()>, Condvar)>;
+/// UI-only observational progress. Counts mean processed members, never
+/// durable publication. The worker-side state is bounded to eight active jobs.
+#[derive(Clone, Debug, Default)]
+pub struct ProgressDetail {
+    pub total_bytes: Option<u64>,
+    pub files_total: Option<u64>,
+    pub files_processed: u64,
+    pub active: Vec<MemberProgress>,
+}
+#[derive(Clone, Debug)]
+pub struct MemberProgress {
+    pub name: String,
+    pub completed_bytes: u64,
+    pub total_bytes: Option<u64>,
+}
+struct ObservedMember {
+    key: u64,
+    name: String,
+    total: Option<u64>,
+    bytes: Arc<AtomicU64>,
+}
+#[derive(Default)]
+struct Observer {
+    next: u64,
+    total_bytes: Option<u64>,
+    files_total: Option<u64>,
+    files_processed: u64,
+    active: Vec<ObservedMember>,
+}
+struct MemberTicket<'a> {
+    control: &'a Control,
+    key: Option<u64>,
+    bytes: Option<Arc<AtomicU64>>,
+    successful: bool,
+}
+impl MemberTicket<'_> {
+    fn advance(&self, n: usize) {
+        if let Some(bytes) = &self.bytes {
+            bytes.fetch_add(n as u64, Ordering::Relaxed);
+        }
+    }
+    fn finish(mut self) {
+        self.successful = true;
+    }
+}
+impl Drop for MemberTicket<'_> {
+    fn drop(&mut self) {
+        if let Some(observer) = &self.control.observer {
+            let mut observer = observer.lock().unwrap_or_else(|e| e.into_inner());
+            if let Some(key) = self.key {
+                observer.active.retain(|member| member.key != key);
+            }
+            if self.successful {
+                observer.files_processed = observer.files_processed.saturating_add(1);
+            }
+        }
+    }
+}
+
 #[derive(Default)]
 pub struct Control {
     cancel: Arc<AtomicBool>,
     bytes: AtomicU64,
+    pause: Option<PauseSignal>,
+    stop_paused_siblings: AtomicBool,
+    observer: Option<Mutex<Observer>>,
 }
 impl Control {
     pub fn from_cancel_flag(cancel: Arc<AtomicBool>) -> Self {
         Self {
             cancel,
             bytes: AtomicU64::new(0),
+            pause: None,
+            stop_paused_siblings: AtomicBool::new(false),
+            observer: None,
+        }
+    }
+    pub fn from_pause_flags(cancel: Arc<AtomicBool>, pause: PauseSignal) -> Self {
+        Self {
+            cancel,
+            bytes: AtomicU64::new(0),
+            pause: Some(pause),
+            stop_paused_siblings: AtomicBool::new(false),
+            observer: Some(Mutex::new(Observer::default())),
         }
     }
     pub fn cancel(&self) {
-        self.cancel.store(true, Ordering::Release);
+        if let Some(pause) = &self.pause {
+            let (paused, lock, wake) = &**pause;
+            let _guard = lock.lock().unwrap_or_else(|e| e.into_inner());
+            self.cancel.store(true, Ordering::Release);
+            paused.store(false, Ordering::Release);
+            wake.notify_all();
+        } else {
+            self.cancel.store(true, Ordering::Release);
+        }
+    }
+    /// Keep the cancellation observation pure; only this explicit worker
+    /// checkpoint may wait, and only with a GUI-requested pause signal.
+    fn ready_if(&self, permitted: impl Fn() -> bool) -> bool {
+        if self.cancelled() || !permitted() {
+            return false;
+        }
+        let Some(pause) = &self.pause else {
+            return true;
+        };
+        let (paused, lock, wake) = &**pause;
+        if self.stop_paused_siblings.load(Ordering::Acquire) {
+            return false;
+        }
+        if !paused.load(Ordering::Acquire) {
+            return true;
+        }
+        {
+            let mut guard = lock.lock().unwrap_or_else(|e| e.into_inner());
+            while paused.load(Ordering::Acquire)
+                && !self.cancelled()
+                && permitted()
+                && !self.stop_paused_siblings.load(Ordering::Acquire)
+            {
+                // A sibling may lower the existing first-error fence without
+                // a pause notification. Recheck that fence while waiting.
+                let (next, _) = wake
+                    .wait_timeout(guard, std::time::Duration::from_millis(50))
+                    .unwrap_or_else(|e| e.into_inner());
+                guard = next;
+            }
+        }
+        !self.cancelled() && permitted() && !self.stop_paused_siblings.load(Ordering::Acquire)
+    }
+    // Terminal error already chosen in ordered parallel creation. Release
+    // doomed sibling workers, without replacing that error or signalling a
+    // user cancellation. Subsequent pause requests cannot block their join.
+    fn stop_paused_siblings(&self) {
+        if let Some(pause) = &self.pause {
+            let (_, lock, wake) = &**pause;
+            let _guard = lock.lock().unwrap_or_else(|e| e.into_inner());
+            self.stop_paused_siblings.store(true, Ordering::Release);
+            wake.notify_all();
+        }
+    }
+    fn ready(&self) -> bool {
+        self.ready_if(|| true)
+    }
+    fn provider_ready(&self, permitted: impl Fn() -> bool) -> bool {
+        // The original CLI/core callback remains literal when no pause is enabled.
+        if self.pause.is_none() {
+            permitted()
+        } else {
+            self.ready_if(permitted)
+        }
+    }
+    fn note_plan(&self, files: usize, total: Option<u64>) {
+        if let Some(observer) = &self.observer {
+            let mut observer = observer.lock().unwrap_or_else(|e| e.into_inner());
+            observer.files_total = Some(files as u64);
+            observer.total_bytes = total;
+        }
+    }
+    fn note_extraction_plan(&self, plan: &quark_core::ExtractionPlan) {
+        if self.observer.is_some() {
+            self.note_plan(
+                plan.entries()
+                    .iter()
+                    .filter(|entry| entry.kind == EntryKind::File)
+                    .count(),
+                Some(plan.total_bytes()),
+            );
+        }
+    }
+    fn begin_planned_member(&self, plan: &quark_core::ExtractionPlan, id: u64) -> MemberTicket<'_> {
+        // Existing archive-order plans permit a logarithmic lookup. If a
+        // particular plan does not expose the matching ID, omit the name.
+        if self.observer.is_some() {
+            if let Ok(index) = plan.entries().binary_search_by_key(&id, |entry| entry.id) {
+                let entry = &plan.entries()[index];
+                if let Some(name) = entry.components.last() {
+                    return self.begin_member(name.as_bytes(), Some(entry.size));
+                }
+            }
+        }
+        MemberTicket {
+            control: self,
+            key: None,
+            bytes: None,
+            successful: false,
+        }
+    }
+    fn processed_file(&self) {
+        if let Some(observer) = &self.observer {
+            let mut observer = observer.lock().unwrap_or_else(|e| e.into_inner());
+            observer.files_processed = observer.files_processed.saturating_add(1);
+        }
+    }
+    fn begin_member(&self, raw: &[u8], total: Option<u64>) -> MemberTicket<'_> {
+        let mut ticket = MemberTicket {
+            control: self,
+            key: None,
+            bytes: None,
+            successful: false,
+        };
+        if let Some(observer) = &self.observer {
+            let mut observer = observer.lock().unwrap_or_else(|e| e.into_inner());
+            if observer.active.len() < 8 {
+                if let Some(key) = observer.next.checked_add(1) {
+                    observer.next = key;
+                    let bytes = Arc::new(AtomicU64::new(0));
+                    let name = quark_index::display_bytes(raw).chars().take(160).collect();
+                    observer.active.push(ObservedMember {
+                        key,
+                        name,
+                        total,
+                        bytes: bytes.clone(),
+                    });
+                    ticket.bytes = Some(bytes);
+                    ticket.key = Some(key);
+                }
+            }
+        }
+        ticket
+    }
+    pub fn progress_detail(&self) -> Option<ProgressDetail> {
+        let observer = self
+            .observer
+            .as_ref()?
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        Some(ProgressDetail {
+            total_bytes: observer.total_bytes,
+            files_total: observer.files_total,
+            files_processed: observer.files_processed,
+            active: observer
+                .active
+                .iter()
+                .map(|member| MemberProgress {
+                    name: member.name.clone(),
+                    completed_bytes: member.bytes.load(Ordering::Relaxed),
+                    total_bytes: member.total,
+                })
+                .collect(),
+        })
     }
     pub fn cancelled(&self) -> bool {
         self.cancel.load(Ordering::Acquire)
@@ -60,7 +305,7 @@ impl Control {
         &self.cancel
     }
     fn check(&self) -> Result<()> {
-        if self.cancelled() {
+        if !self.ready() {
             Err(err("Operation cancelled"))
         } else {
             Ok(())
@@ -84,6 +329,7 @@ impl Control {
 struct CountWriter<'a> {
     sink: &'a mut dyn Write,
     control: &'a Control,
+    member: Option<&'a MemberTicket<'a>>,
 }
 impl Write for CountWriter<'_> {
     fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
@@ -92,6 +338,9 @@ impl Write for CountWriter<'_> {
         }
         let n = self.sink.write(buf)?;
         self.control.advance(n);
+        if let Some(member) = self.member {
+            member.advance(n);
+        }
         Ok(n)
     }
     fn flush(&mut self) -> io::Result<()> {
@@ -137,7 +386,7 @@ fn verify_jobs(
         let mut files = 0;
         for index in 0..count {
             control.check()?;
-            files += usize::from(verify_one(index, &|| !control.cancelled())?);
+            files += usize::from(verify_one(index, &|| control.ready())?);
         }
         control.check()?;
         return Ok(files);
@@ -159,7 +408,7 @@ fn verify_jobs(
                         break;
                     }
                     let keep_going =
-                        || !control.cancelled() && index < first_failed.load(Ordering::Acquire);
+                        || control.ready_if(|| index < first_failed.load(Ordering::Acquire));
                     match verify_one(index, &keep_going) {
                         Ok(is_file) => files += usize::from(is_file),
                         Err(error) => {
@@ -242,7 +491,7 @@ impl Session {
         control.check()?;
         let source = std::path::absolute(path).map_err(err)?;
         let archive =
-            Archive::open_with_control(&source, OpenLimits::default(), &|| !control.cancelled())
+            Archive::open_with_control(&source, OpenLimits::default(), &|| control.ready())
                 .map_err(err)?;
         control.check()?;
         // Archive::open assigns checked record ordinals in entry order.
@@ -268,6 +517,10 @@ impl Session {
     pub fn source(&self) -> &Path {
         &self.source
     }
+    /// Stored length from the already-validated held archive's original stamp.
+    pub fn stored_size(&self) -> u64 {
+        self.archive.stored_size()
+    }
     pub fn entries(&self) -> &[Entry] {
         self.archive.entries()
     }
@@ -277,13 +530,106 @@ impl Session {
     fn select(&self, ids: Option<&[u64]>) -> Result<Vec<&Entry>> {
         select_entries(self.entries(), ids)
     }
+    /// Revalidate the originally held archive; do not silently reopen a
+    /// changed path when a retained browser session is activated.
+    pub fn check_source(&self, control: &Control) -> Result<()> {
+        control.check()?;
+        self.archive.ensure_source_unchanged().map_err(format_err)?;
+        control.check()
+    }
+
+    /// Conservative modeled allocated capacities for retained session limits.
+    /// Does not include OS resources, allocator overhead, or transient jobs.
+    pub fn retained_bytes(&self) -> usize {
+        std::mem::size_of::<Self>()
+            .saturating_add(self.source.capacity())
+            .saturating_add(self.archive.retained_heap_bytes())
+            .saturating_add(self.index.retained_bytes())
+    }
+
+    /// A complete image input, not a partial text-preview prefix. Both
+    /// stored compressed data and decoded file bytes must fit the fixed cap.
+    /// Return bytes only after the original copy path verifies CRC, length,
+    /// decompressor termination, and held/named source freshness.
+    pub fn verified_preview_bytes(
+        &self,
+        id: u64,
+        max_bytes: usize,
+        control: &Control,
+    ) -> Result<Vec<u8>> {
+        const MAX: usize = 4 * 1024 * 1024;
+        control.check()?;
+        if max_bytes == 0 || max_bytes > MAX {
+            return Err(err("Invalid full preview byte budget"));
+        }
+        let e = self
+            .entries()
+            .get(usize::try_from(id).map_err(err)?)
+            .filter(|entry| entry.id.0 == id)
+            .ok_or_else(|| err("Unknown entry ID"))?;
+        if kind(e) != EntryKind::File || !extraction_supported(e) {
+            return Err(err("Entry cannot be previewed as a regular file"));
+        }
+        if e.uncompressed_size == 0
+            || e.uncompressed_size > max_bytes as u64
+            || e.compressed_size > max_bytes as u64
+        {
+            return Err(err("Image preview exceeds the complete-file byte budget"));
+        }
+        struct BoundedBytes {
+            bytes: Vec<u8>,
+            limit: usize,
+        }
+        impl Write for BoundedBytes {
+            fn write(&mut self, input: &[u8]) -> io::Result<usize> {
+                let end = self
+                    .bytes
+                    .len()
+                    .checked_add(input.len())
+                    .filter(|end| *end <= self.limit)
+                    .ok_or_else(|| io::Error::other("Preview byte budget exceeded"))?;
+                self.bytes
+                    .try_reserve_exact(end - self.bytes.len())
+                    .map_err(io::Error::other)?;
+                self.bytes.extend_from_slice(input);
+                Ok(input.len())
+            }
+            fn flush(&mut self) -> io::Result<()> {
+                Ok(())
+            }
+        }
+        let size = usize::try_from(e.uncompressed_size).map_err(err)?;
+        let mut buffer = BoundedBytes {
+            bytes: Vec::new(),
+            limit: size,
+        };
+        buffer.bytes.try_reserve_exact(size).map_err(err)?;
+        control.note_plan(1, Some(e.uncompressed_size));
+        let member = control.begin_member(&e.raw_name, Some(e.uncompressed_size));
+        let mut sink = CountWriter {
+            sink: &mut buffer,
+            control,
+            member: Some(&member),
+        };
+        let actual = self
+            .archive
+            .copy_entry(e.id, &mut sink, &|next| {
+                control.ready() && next <= max_bytes as u64
+            })
+            .map_err(format_err)?;
+        control.check()?;
+        if actual != e.uncompressed_size || buffer.bytes.len() != size {
+            return Err(err("Complete preview length mismatch"));
+        }
+        member.finish();
+        Ok(buffer.bytes)
+    }
+
     pub fn preview(&self, id: u64, max_bytes: usize, control: &Control) -> Result<Preview> {
         control.check()?;
         self.archive
-            .preview_entry(EntryId(id), max_bytes.min(65_536), &|_| {
-                !control.cancelled()
-            })
-            .map_err(err)
+            .preview_entry(EntryId(id), max_bytes.min(65_536), &|_| control.ready())
+            .map_err(format_err)
     }
     pub fn verify(&self, ids: Option<&[u64]>, control: &Control) -> Result<usize> {
         self.verify_impl(ids, control, None)
@@ -322,6 +668,15 @@ impl Session {
         }
         // Complete the original aggregate preflight before any worker streams.
         // Small selections avoid the cost of starting threads.
+        if control.observer.is_some() {
+            control.note_plan(
+                items
+                    .iter()
+                    .filter(|entry| kind(entry) == EntryKind::File)
+                    .count(),
+                Some(total),
+            );
+        }
         let workers = verify_worker_count(&items, total, worker_limit);
         verify_jobs(items.len(), workers, control, |index, keep_going| {
             let e = items[index];
@@ -338,14 +693,17 @@ impl Session {
                 }
                 EntryKind::File => {
                     check_supported(e)?;
+                    let member = control.begin_member(&e.raw_name, Some(e.uncompressed_size));
                     let mut sink = io::sink();
                     let mut out = CountWriter {
                         sink: &mut sink,
                         control,
+                        member: Some(&member),
                     };
                     self.archive
                         .copy_entry(e.id, &mut out, &|_| keep_going())
                         .map_err(err)?;
+                    member.finish();
                     Ok(true)
                 }
                 _ => Err(err("Unsupported special archive entry")),
@@ -379,6 +737,7 @@ impl Session {
             kind: EntryKind::File,
         };
         self.archive.ensure_source_unchanged().map_err(err)?;
+        control.note_plan(1, Some(entry.uncompressed_size));
         quark_core::extract_new_file(
             &input,
             &std::path::absolute(destination).map_err(err)?,
@@ -390,10 +749,20 @@ impl Session {
                     .map_err(|e| e.to_string())
             },
             |entry_id, out, gate| {
-                let mut counted = CountWriter { sink: out, control };
-                self.archive
-                    .copy_entry(EntryId(entry_id), &mut counted, gate)
-                    .map_err(|e| e.to_string())
+                let member = control.begin_member(&entry.raw_name, Some(entry.uncompressed_size));
+                let mut counted = CountWriter {
+                    sink: out,
+                    control,
+                    member: Some(&member),
+                };
+                let actual = self
+                    .archive
+                    .copy_entry(EntryId(entry_id), &mut counted, &|next| {
+                        control.provider_ready(|| gate(next))
+                    })
+                    .map_err(|e| e.to_string())?;
+                member.finish();
+                Ok(actual)
             },
         )
         .map_err(err)
@@ -432,7 +801,7 @@ impl Session {
                     return Err(err("Directory entry contains unexpected data"));
                 }
                 self.archive
-                    .copy_entry(e.id, &mut io::sink(), &|_| !control.cancelled())
+                    .copy_entry(e.id, &mut io::sink(), &|_| control.ready())
                     .map_err(err)?;
             }
             input.push(InputEntry {
@@ -529,6 +898,7 @@ impl Session {
         durability: ExtractionDurability,
     ) -> Result<quark_core::ExtractionResult> {
         self.archive.ensure_source_unchanged().map_err(err)?;
+        control.note_extraction_plan(plan);
         quark_core::execute_with_origin_guard_mode(
             plan,
             &std::path::absolute(destination).map_err(err)?,
@@ -541,10 +911,20 @@ impl Session {
                     .map_err(|e| e.to_string())
             },
             |id, out, gate| {
-                let mut counted = CountWriter { sink: out, control };
-                self.archive
-                    .copy_entry(EntryId(id), &mut counted, gate)
-                    .map_err(|e| e.to_string())
+                let member = control.begin_planned_member(plan, id);
+                let mut counted = CountWriter {
+                    sink: out,
+                    control,
+                    member: Some(&member),
+                };
+                let actual = self
+                    .archive
+                    .copy_entry(EntryId(id), &mut counted, &|next| {
+                        control.provider_ready(|| gate(next))
+                    })
+                    .map_err(|e| e.to_string())?;
+                member.finish();
+                Ok(actual)
             },
         )
         .map_err(err)
@@ -742,6 +1122,57 @@ fn open_regular(s: &Source) -> Result<File> {
     }
     Ok(file)
 }
+/// Observe the current size of one directly selected regular file only.
+/// This never plans a directory, reads file data, or grants creation authority.
+/// An inaccessible, special, symlink/reparse, or changed file is unknown; cancellation
+/// remains an error. The actual create operation performs its own full checks.
+pub fn selected_regular_file_size(path: &Path, control: &Control) -> Result<Option<u64>> {
+    control.check()?;
+    let observation = (|| -> Result<u64> {
+        if !path.is_absolute() {
+            return Err(err("Input path is not absolute"));
+        }
+        let name = path
+            .file_name()
+            .and_then(|name| name.to_str())
+            .ok_or_else(|| err("Input needs a UTF-8 file name"))?
+            .to_owned();
+        let named = fs::symlink_metadata(path).map_err(err)?;
+        reject_link(&named)?;
+        if !named.is_file() {
+            return Err(err("Input is not a regular file"));
+        }
+        control.check()?;
+        let held = open_input_handle(path)?;
+        let original = held.metadata().map_err(err)?;
+        if !same_file(&named, &original) {
+            return Err(err("Input changed while opening"));
+        }
+        let source = Source {
+            path: path.to_owned(),
+            name,
+            meta: original,
+            #[cfg(windows)]
+            identity: Some(file_identity(&held)?),
+        };
+        control.check()?;
+        // Fresh name/held metadata and matching observed identity at the end.
+        let fresh = open_regular(&source)?;
+        if !same_file(&source.meta, &fresh.metadata().map_err(err)?)
+            || !same_file(&source.meta, &held.metadata().map_err(err)?)
+        {
+            return Err(err("Input changed while observing size"));
+        }
+        #[cfg(windows)]
+        if source.identity != Some(file_identity(&held)?) {
+            return Err(err("Input identity changed while observing size"));
+        }
+        Ok(source.meta.len())
+    })();
+    control.check()?;
+    Ok(observation.ok())
+}
+
 fn collect_sources(inputs: &[PathBuf], control: &Control) -> Result<Vec<Source>> {
     if inputs.is_empty() {
         return Err(err("Select at least one input file or directory"));
@@ -846,10 +1277,11 @@ struct BoundedReader<'a> {
     source: &'a mut File,
     control: &'a Control,
     remaining: u64,
+    member: Option<&'a MemberTicket<'a>>,
 }
 impl Read for BoundedReader<'_> {
     fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
-        if self.control.cancelled() {
+        if !self.control.ready() {
             return Err(io::Error::other("operation cancelled"));
         }
         // When we reach the recorded length, probe a byte to detect a growing file.
@@ -863,9 +1295,6 @@ impl Read for BoundedReader<'_> {
             }
             return Ok(0);
         }
-        if buf.is_empty() {
-            return Ok(0);
-        }
         let cap = self.remaining.min(buf.len() as u64) as usize;
         let n = self.source.read(&mut buf[..cap])?;
         if n == 0 {
@@ -873,6 +1302,9 @@ impl Read for BoundedReader<'_> {
         }
         self.remaining -= n as u64;
         self.control.advance(n);
+        if let Some(member) = self.member {
+            member.advance(n);
+        }
         Ok(n)
     }
 }
@@ -971,6 +1403,12 @@ where
         .filter(|s| s.meta.is_file())
         .map(|s| s.meta.len())
         .sum();
+    if control.observer.is_some() {
+        control.note_plan(
+            sources.iter().filter(|s| s.meta.is_file()).count(),
+            Some(source_bytes),
+        );
+    }
     let publication = quark_core::publish_new_file(&output, control.cancellation(), |file| {
         let write = || -> Result<()> {
             // Coalesce the many small ZIP header and payload writes. The
@@ -987,16 +1425,16 @@ where
                     }
                     writer.add_directory(&s.name).map_err(err)?;
                 } else {
+                    let member = control.begin_member(s.name.as_bytes(), Some(s.meta.len()));
                     let mut file = open_regular(s)?;
                     let mut bounded = BoundedReader {
                         source: &mut file,
                         control,
                         remaining: s.meta.len(),
+                        member: Some(&member),
                     };
                     let n = writer
-                        .add_entry(&s.name, method_for(s)?, &mut bounded, &|_| {
-                            !control.cancelled()
-                        })
+                        .add_entry(&s.name, method_for(s)?, &mut bounded, &|_| control.ready())
                         .map_err(err)?;
                     if bounded.remaining != 0 || n != s.meta.len() {
                         return Err(err("Input size changed"));
@@ -1004,6 +1442,7 @@ where
                     if !same_file(&s.meta, &file.metadata().map_err(err)?) {
                         return Err(err("Input changed during compression"));
                     }
+                    member.finish();
                 }
             }
             writer.finish().map_err(err)?;
@@ -1024,6 +1463,75 @@ where
 #[cfg(test)]
 mod verification_tests {
     use super::*;
+    #[test]
+    fn bounded_input_reader_pauses_between_real_chunks_and_cancel_wakes() {
+        use std::{sync::mpsc, time::Duration};
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("input.bin");
+        fs::write(&path, b"abcdefgh").unwrap();
+        for cancel in [false, true] {
+            let signal: PauseSignal = Arc::default();
+            let flag = Arc::new(AtomicBool::new(false));
+            let control = Arc::new(Control::from_pause_flags(flag.clone(), signal.clone()));
+            let worker = control.clone();
+            let source = path.clone();
+            let (first_tx, first_rx) = mpsc::channel();
+            let (go_tx, go_rx) = mpsc::channel();
+            let (done_tx, done_rx) = mpsc::channel();
+            let handle = std::thread::spawn(move || {
+                let mut file = File::open(source).unwrap();
+                let member = worker.begin_member(b"input.bin", Some(8));
+                let mut reader = BoundedReader {
+                    source: &mut file,
+                    control: &worker,
+                    remaining: 8,
+                    member: Some(&member),
+                };
+                let mut first = [0; 4];
+                reader.read_exact(&mut first).unwrap();
+                first_tx.send(first).unwrap();
+                go_rx.recv().unwrap();
+                let mut second = [0; 4];
+                let result = reader.read_exact(&mut second);
+                if result.is_ok() {
+                    member.finish();
+                }
+                done_tx.send(result.map(|_| second)).unwrap();
+            });
+            assert_eq!(
+                first_rx.recv_timeout(Duration::from_secs(2)).unwrap(),
+                *b"abcd"
+            );
+            {
+                let _guard = signal.1.lock().unwrap();
+                signal.0.store(true, Ordering::Release);
+            }
+            go_tx.send(()).unwrap();
+            assert!(done_rx.recv_timeout(Duration::from_millis(50)).is_err());
+            assert_eq!(control.bytes(), 4);
+            assert_eq!(
+                control.progress_detail().unwrap().active[0].completed_bytes,
+                4
+            );
+            if cancel {
+                control.cancel();
+            } else {
+                let _guard = signal.1.lock().unwrap();
+                signal.0.store(false, Ordering::Release);
+                signal.2.notify_all();
+            }
+            let result = done_rx.recv_timeout(Duration::from_secs(2)).unwrap();
+            if cancel {
+                assert!(result.is_err());
+            } else {
+                assert_eq!(result.unwrap(), *b"efgh");
+            }
+            handle.join().unwrap();
+            let detail = control.progress_detail().unwrap();
+            assert!(detail.active.is_empty());
+            assert_eq!(detail.files_processed, if cancel { 0 } else { 1 });
+        }
+    }
 
     const MIB: u64 = 1024 * 1024;
 

@@ -6,6 +6,21 @@ use crate::layout::{
     PreviewPlacement, PreviewPreference,
 };
 use crate::search::SearchEditor;
+use crate::system_appearance::{StudioPalette, SystemAppearance};
+#[cfg(any(target_os = "macos", target_os = "windows"))]
+#[path = "archive_picker.rs"]
+mod archive_picker;
+#[cfg(target_os = "macos")]
+#[path = "mac_native_chrome.rs"]
+mod mac_native_chrome;
+#[path = "marquee.rs"]
+mod marquee;
+#[path = "marquee_integration.rs"]
+mod marquee_integration;
+#[path = "studio_pages.rs"]
+mod studio_pages;
+#[path = "studio_shell.rs"]
+mod studio_shell;
 use crate::*;
 use gpui::{
     canvas, div, fill, point, prelude::*, px, relative, rgb, size, uniform_list, App, Application,
@@ -24,21 +39,8 @@ use std::{
     sync::Arc,
     time::Duration,
 };
-
-const BG: u32 = 0x111418;
-const PANEL: u32 = 0x181c21;
-const SURFACE: u32 = 0x20252c;
-const LINE: u32 = 0x303640;
-const CONTROL_BORDER: u32 = 0x8392a5;
-const FOCUS_BORDER: u32 = 0xe9edf3;
-const FOCUS_BG: u32 = 0x31445d;
-const TEXT: u32 = 0xe9edf3;
-const MUTED: u32 = 0x9aa8bb;
-const ACCENT: u32 = 0x70a9fa;
-const ACCENT_BG: u32 = 0x203754;
-const ERROR: u32 = 0xff9b9b;
-const SUCCESS: u32 = 0x85d5a3;
-const WARNING: u32 = 0xf4c477;
+use studio_pages::StudioPagesState;
+use studio_shell::{StudioPage, StudioSheet, StudioState, StudioView};
 
 gpui::actions!(
     quark,
@@ -59,6 +61,7 @@ gpui::actions!(
         PasteSearch,
         SelectSearch,
         CancelOperation,
+        CloseArchive,
         CloseWindow,
         QuitQuark,
         MinimizeWindow,
@@ -87,6 +90,7 @@ fn menu_item(command: Command) -> MenuItem {
         Command::Paste => MenuItem::os_action(label, PasteSearch, OsAction::Paste),
         Command::SelectAll => MenuItem::os_action(label, SelectSearch, OsAction::SelectAll),
         Command::Cancel => MenuItem::action(label, CancelOperation),
+        Command::CloseArchive => MenuItem::action(label, CloseArchive),
         Command::Close => MenuItem::action(label, CloseWindow),
         Command::Quit => MenuItem::action(label, QuitQuark),
         Command::Minimize => MenuItem::action(label, MinimizeWindow),
@@ -141,7 +145,12 @@ pub fn run_probe(backend: Arc<dyn Backend>) -> Result<(), UiError> {
 }
 
 fn local_file_url(value: &str) -> Result<PathBuf, UiError> {
-    let invalid = || UiError::new(ErrorKind::Invalid, "Only local file URLs are accepted");
+    let invalid = || {
+        UiError::new(
+            ErrorKind::Invalid,
+            crate::i18n::source(crate::i18n::Key::K001),
+        )
+    };
     let url = url::Url::parse(value).map_err(|_| invalid())?;
     if url.scheme() != "file"
         || url.username() != ""
@@ -161,23 +170,45 @@ fn local_file_url(value: &str) -> Result<PathBuf, UiError> {
 }
 
 fn run_inner(backend: Arc<dyn Backend>, probe: bool) -> Result<(), UiError> {
-    let initial = startup_path(std::env::args_os().skip(1))?;
+    crate::i18n::init_from_os();
+    let args: Vec<_> = std::env::args_os()
+        .skip(1)
+        .take(INPUT_SIZE_PATH_LIMIT + 3)
+        .collect();
+    // Preserve the established literal --open compatibility route; new shell
+    // verbs require the reviewed absolute input/size limits.
+    let initial = if args.first().is_none_or(|arg| arg == "--open") {
+        startup_path(args)?.map(StartupAction::Open)
+    } else {
+        startup_action(args)?
+    };
     let queue: OpenQueue = Rc::new(RefCell::new(VecDeque::new()));
-    if let Some(path) = initial {
-        queue.borrow_mut().push_back(Ok(path));
+    let shell = match initial {
+        Some(StartupAction::Open(path)) => {
+            queue.borrow_mut().push_back(Ok(path));
+            None
+        }
+        action => action,
+    };
+    if probe && shell.is_some() {
+        return Err(UiError::new(
+            ErrorKind::Unsupported,
+            crate::i18n::source(crate::i18n::Key::K002),
+        ));
     }
+    let compact = shell.is_some();
 
-    let app = Application::new();
+    let app = Application::new().with_assets(crate::studio_icons::StudioIcons);
     {
         let queue = queue.clone();
         app.on_open_urls(move |urls| {
-            // One window / one archive. Never silently discard additional files.
+            // One open transition at a time. Never silently discard additional files.
             let event = if urls.len() == 1 {
                 local_file_url(&urls[0])
             } else {
                 Err(UiError::new(
                     ErrorKind::Invalid,
-                    "Open one archive at a time",
+                    crate::i18n::source(crate::i18n::Key::K003),
                 ))
             };
             queue.borrow_mut().push_back(event);
@@ -193,20 +224,50 @@ fn run_inner(backend: Arc<dyn Backend>, probe: bool) -> Result<(), UiError> {
             }
         })
         .detach();
-        let bounds = Bounds::centered(None, size(px(1080.), px(720.)), cx);
+        let (display_width, display_height) = cx
+            .primary_display()
+            .map(|display| {
+                let bounds = display.bounds();
+                (f32::from(bounds.size.width), f32::from(bounds.size.height))
+            })
+            .unwrap_or((1920., 1243.));
+        let (width, height, min_width, min_height) = if compact {
+            (
+                520f32.min((display_width - 48.).max(1.)),
+                400f32.min((display_height - 48.).max(1.)),
+                420f32.min((display_width - 48.).max(1.)),
+                320f32.min((display_height - 48.).max(1.)),
+            )
+        } else {
+            studio_shell::window_geometry(display_width, display_height)
+        };
+        let bounds = Bounds::centered(None, size(px(width), px(height)), cx);
         let result = cx.open_window(
             WindowOptions {
                 window_bounds: Some(WindowBounds::Windowed(bounds)),
-                window_min_size: Some(size(px(720.), px(500.))),
+                window_min_size: Some(size(px(min_width), px(min_height))),
+                titlebar: if cfg!(target_os = "macos") {
+                    Some(gpui::TitlebarOptions {
+                        title: Some("Quark".into()),
+                        appears_transparent: true,
+                        traffic_light_position: Some(point(
+                            px(studio_shell::TRAFFIC_LIGHT_ORIGIN),
+                            px(studio_shell::TRAFFIC_LIGHT_ORIGIN),
+                        )),
+                    })
+                } else {
+                    // Windows retains native caption controls.
+                    WindowOptions::default().titlebar
+                },
                 ..Default::default()
             },
             move |window, cx| {
                 window.set_window_title(if probe {
-                    "Quark · development shell"
+                    crate::i18n::tr(crate::i18n::Key::K004)
                 } else {
                     "Quark"
                 });
-                cx.new(|cx| Desktop::new(backend, queue, probe, window, cx))
+                cx.new(|cx| Desktop::new(backend, queue, probe, shell, window, cx))
             },
         );
         if let Err(error) = result {
@@ -248,6 +309,74 @@ impl SearchLayout {
     }
 }
 
+// Pure bounded CPU preparation, executed with the backend on the background
+// executor. Native GPU registration/render remains on the UI thread.
+enum PreparedPreview {
+    Text {
+        session: SessionId,
+        entry: EntryId,
+        auto: Vec<String>,
+        hex: Vec<String>,
+        auto_width: f32,
+        hex_width: f32,
+    },
+    Image {
+        session: SessionId,
+        entry: EntryId,
+        frame: Arc<gpui::RenderImage>,
+    },
+}
+
+impl PreparedPreview {
+    fn from_response(response: &Response) -> Option<Self> {
+        match response {
+            Response::Preview(p) | Response::AdditionalPreview { preview: p, .. }
+                if p.bytes.len() <= PREVIEW_LIMIT =>
+            {
+                let auto = preview_lines(&render_preview(&p.bytes));
+                let hex = preview_lines(&crate::render_hex_preview(&p.bytes));
+                let auto_width = preview_width(&auto, 0.);
+                let hex_width = preview_width(&hex, 0.);
+                Some(Self::Text {
+                    session: p.session,
+                    entry: p.entry,
+                    auto,
+                    hex,
+                    auto_width,
+                    hex_width,
+                })
+            }
+            Response::ImagePreview(image) => {
+                let length = u64::from(image.width)
+                    .checked_mul(u64::from(image.height))?
+                    .checked_mul(4)
+                    .and_then(|n| usize::try_from(n).ok())?;
+                if length > IMAGE_RGBA_LIMIT
+                    || image.pixels_rgba.len() != length
+                    || image.width == 0
+                    || image.height == 0
+                    || image.width > IMAGE_DIMENSION_LIMIT
+                    || image.height > IMAGE_DIMENSION_LIMIT
+                {
+                    return None;
+                }
+                let mut bgra = image.pixels_rgba.to_vec();
+                for pixel in bgra.chunks_exact_mut(4) {
+                    pixel.swap(0, 2);
+                }
+                let buffer = image::RgbaImage::from_raw(image.width, image.height, bgra)?;
+                let frame = Arc::new(gpui::RenderImage::new(vec![image::Frame::new(buffer)]));
+                Some(Self::Image {
+                    session: image.session,
+                    entry: image.entry,
+                    frame,
+                })
+            }
+            _ => None,
+        }
+    }
+}
+
 struct Desktop {
     backend: Arc<dyn Backend>,
     model: UiModel,
@@ -263,16 +392,39 @@ struct Desktop {
     last_focused_crumb: Option<usize>,
     cursor: usize,
     row_scroll: UniformListScrollHandle,
+    grid_scroll: ScrollHandle,
+    grid_layout: ScrollHandle,
+    grid_scroll_pending: Rc<std::cell::Cell<Option<usize>>>,
+    marquee: Option<marquee_integration::MarqueeGesture>,
+    marquee_epoch: u64,
+    marquee_layout: [u32; 2],
+    search_visible: bool,
     dialog: bool,
     extraction_preset: ExtractionPreset,
     close_blocked: bool,
     menu_group: Option<MenuGroup>,
     probe: bool,
     preview_lines: Vec<String>,
-    preview_preference: PreviewPreference,
+    preview_alt_lines: Vec<String>,
+    preview_line_width: f32,
+    preview_alt_width: f32,
+    preview_hex: bool,
     preview_horizontal: ScrollHandle,
     preview_vertical: UniformListScrollHandle,
     last_progress: Option<(JobId, Progress)>,
+    progress_tracker: crate::operation_progress::Tracker,
+    compact_progress: bool,
+    compact_title: String,
+    shell_startup: Option<StartupAction>,
+    shell_extract: Option<(JobId, PathBuf)>,
+    appearance: SystemAppearance,
+    #[cfg(target_os = "macos")]
+    native_chrome: Rc<RefCell<mac_native_chrome::MacChrome>>,
+    studio: StudioState,
+    pages: StudioPagesState,
+    render_image: Option<(SessionId, EntryId, Arc<gpui::RenderImage>)>,
+    sheet_focus: FocusHandle,
+    sheet_return_focus: Option<FocusHandle>,
 }
 
 impl Desktop {
@@ -280,6 +432,7 @@ impl Desktop {
         backend: Arc<dyn Backend>,
         queue: OpenQueue,
         probe: bool,
+        shell_startup: Option<StartupAction>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
@@ -309,11 +462,29 @@ impl Desktop {
             }
         })
         .detach();
+        let appearance = SystemAppearance::from_window(window);
+        crate::system_appearance::observe(window, cx, |view, window, cx| {
+            if view.appearance.refresh(window) {
+                cx.notify();
+            }
+        })
+        .detach();
         let browser_focus = cx.focus_handle().tab_index(0).tab_stop(true);
         window.focus(&browser_focus);
+        cx.observe_window_activation(window, |view, window, cx| {
+            if !window.is_window_active() {
+                view.cancel_marquee(cx);
+            }
+        })
+        .detach();
+        cx.on_focus_out(&browser_focus, window, |view, _, _, cx| {
+            view.cancel_marquee(cx)
+        })
+        .detach();
+        let catalog = backend.format_catalog();
         Self {
             backend,
-            model: UiModel::default(),
+            model: UiModel::with_catalog(catalog),
             queue,
             query: SearchEditor::default(),
             search_layout: None,
@@ -326,26 +497,59 @@ impl Desktop {
             last_focused_crumb: None,
             cursor: 0,
             row_scroll: UniformListScrollHandle::new(),
+            grid_scroll: ScrollHandle::new(),
+            grid_layout: ScrollHandle::new(),
+            grid_scroll_pending: Rc::new(std::cell::Cell::new(None)),
+            marquee: None,
+            marquee_epoch: 0,
+            marquee_layout: [0; 2],
+            search_visible: false,
             dialog: false,
             extraction_preset: ExtractionPreset::default(),
             close_blocked: false,
             menu_group: None,
             probe,
             preview_lines: Vec::new(),
-            preview_preference: PreviewPreference::Auto,
+            preview_alt_lines: Vec::new(),
+            preview_line_width: 0.,
+            preview_alt_width: 0.,
+            preview_hex: false,
             preview_horizontal: ScrollHandle::new(),
             preview_vertical: UniformListScrollHandle::new(),
             last_progress: None,
+            progress_tracker: crate::operation_progress::Tracker::default(),
+            compact_progress: shell_startup.is_some(),
+            compact_title: String::new(),
+            shell_startup,
+            shell_extract: None,
+            appearance,
+            #[cfg(target_os = "macos")]
+            native_chrome: Rc::new(RefCell::new(mac_native_chrome::MacChrome::default())),
+            studio: StudioState::default(),
+            pages: StudioPagesState::default(),
+            render_image: None,
+            sheet_focus: cx.focus_handle().tab_index(0).tab_stop(true),
+            sheet_return_focus: None,
         }
     }
 
     fn command_state(&self, search_focused: bool) -> CommandState {
         CommandState {
             probe: self.probe,
-            dialog: self.dialog,
+            dialog: self.dialog || self.studio.sheet.is_some(),
             writing: self.model.is_busy(JobClass::Write),
             opening: self.model.is_opening(),
             archive: self.model.session().is_some(),
+            archive_visible: self.studio.page == StudioPage::Archive,
+            pending_write: !self.model.pending_operations().is_empty(),
+            search_visible: self.search_visible
+                && matches!(
+                    self.studio.page,
+                    StudioPage::Archive
+                        | StudioPage::Open
+                        | StudioPage::Recent
+                        | StudioPage::History
+                ),
             search_focused,
             search_has_text: !self.query.text().is_empty(),
             search_has_selection: !self.query.selection().is_empty(),
@@ -378,7 +582,11 @@ impl Desktop {
             | Command::CreateFolderExperimentalFast
             | Command::CreateFolderStore => self.create_folder_dialog(command, cx),
             Command::CreateMixed => self.create_mixed_dialog(cx),
-            Command::Find => window.focus(&self.search_focus),
+            Command::Find => {
+                self.studio.search_expanded = true;
+                window.focus(&self.search_focus);
+                cx.notify();
+            }
             Command::Cut | Command::Copy => {
                 let selected = self.query.selected_text().to_owned();
                 cx.write_to_clipboard(gpui::ClipboardItem::new_string(selected));
@@ -393,8 +601,18 @@ impl Desktop {
             }
             Command::SelectAll => self.query.select_all(),
             Command::Cancel => {
-                for class in [JobClass::Write, JobClass::Browse, JobClass::Preview] {
-                    self.model.cancel(class);
+                if let Some(job) = self.model.job(JobClass::Write) {
+                    self.pages.capture_cancel(job.id);
+                    self.studio.sheet = Some(StudioSheet::Cancel);
+                } else {
+                    for class in [JobClass::Browse, JobClass::Preview] {
+                        self.model.cancel(class);
+                    }
+                }
+            }
+            Command::CloseArchive => {
+                if let Some(session) = self.model.session() {
+                    self.start(Request::Close { session }, cx);
                 }
             }
             Command::Close | Command::Quit => {
@@ -408,9 +626,62 @@ impl Desktop {
     }
 
     fn tick(&mut self, cx: &mut Context<Self>) {
+        if let Some(action) = self.shell_startup.take() {
+            match action {
+                StartupAction::ExtractToFolder(path) => {
+                    if let Some(parent) = path
+                        .parent()
+                        .filter(|p| p.is_absolute())
+                        .map(Path::to_path_buf)
+                    {
+                        match self.model.start(Request::Open { path }) {
+                            Ok(job) => {
+                                self.shell_extract = Some((job.id, parent));
+                                self.dispatch_job(job, cx);
+                            }
+                            Err(error) => self.error(error, cx),
+                        }
+                    } else {
+                        self.error(
+                            UiError::new(
+                                ErrorKind::Invalid,
+                                crate::i18n::source(crate::i18n::Key::K006),
+                            ),
+                            cx,
+                        );
+                    }
+                }
+                StartupAction::Compress(inputs) => {
+                    // The invoked shell action authorizes a save dialog, not
+                    // guessing a file or replacing an existing destination.
+                    self.dialog = true;
+                    self.create_output_dialog(inputs, CreatePreset::Standard, cx);
+                }
+                StartupAction::Open(path) => self.start(Request::Open { path }, cx),
+            }
+        }
         if self.close_blocked && self.command_state(false).allows(Command::Close) {
             self.close_blocked = false;
             cx.notify();
+        }
+        if let Some(job) = self.model.job(JobClass::Write).or_else(|| {
+            self.compact_progress
+                .then(|| self.model.job(JobClass::Browse))
+                .flatten()
+        }) {
+            self.progress_tracker.observe(
+                job.id,
+                job.started_instant(),
+                std::time::Instant::now(),
+                &job.control.progress(),
+                job.control.pause_requested(),
+                job.control.is_cancelled(),
+            );
+            if self.compact_progress || self.studio.page == StudioPage::Operations {
+                cx.notify();
+            }
+        } else {
+            self.progress_tracker.clear();
         }
         let progress = self
             .model
@@ -431,7 +702,7 @@ impl Desktop {
                 Ok(_) => self.error(
                     UiError::new(
                         ErrorKind::Invalid,
-                        "Finish the current operation before opening another archive",
+                        crate::i18n::source(crate::i18n::Key::K007),
                     ),
                     cx,
                 ),
@@ -442,15 +713,28 @@ impl Desktop {
 
     fn error(&mut self, error: UiError, cx: &mut Context<Self>) {
         self.model.notice = Some(Notice::Error(error));
+        self.show_read_error();
         cx.notify();
     }
 
+    fn show_read_error(&mut self) {
+        if matches!(self.model.notice, Some(Notice::Error(_)))
+            && self.studio.sheet.is_none()
+            && !self.model.is_busy(JobClass::Write)
+            && !self.dialog
+        {
+            self.pages.reset_context();
+            self.studio.sheet = Some(StudioSheet::Result);
+        }
+    }
+
     fn start(&mut self, request: Request, cx: &mut Context<Self>) {
+        self.cancel_marquee(cx);
         if self.probe {
             self.error(
                 UiError::new(
                     ErrorKind::Unsupported,
-                    "Development shell: archive engine is not connected",
+                    crate::i18n::source(crate::i18n::Key::K008),
                 ),
                 cx,
             );
@@ -458,53 +742,285 @@ impl Desktop {
         }
         match self.model.start(request) {
             Err(error) => self.error(error, cx),
-            Ok(job) => {
-                if matches!(
-                    &job.request,
-                    Request::Open { .. } | Request::Browse { .. } | Request::Search { .. }
-                ) {
-                    self.cursor = 0;
-                    self.row_scroll = UniformListScrollHandle::new();
-                }
-                if self.model.preview.is_none() {
-                    self.preview_lines.clear();
-                    self.preview_horizontal = ScrollHandle::new();
-                    self.preview_vertical = UniformListScrollHandle::new();
-                }
-                let backend = self.backend.clone();
-                let executor = cx.background_executor().clone();
-                let id = job.id;
-                let work =
-                    executor.spawn(async move { backend.execute(job.request, &job.control) });
-                cx.spawn(async move |this, cx| {
-                    let result = work.await;
-                    let opened = match &result {
-                        Ok(Response::Opened(archive)) => Some(archive.session),
-                        _ => None,
-                    };
-                    let _ = this.update(cx, |view, cx| {
-                        if view.model.finish(id, result) {
-                            if opened.is_some() && view.model.session() == opened {
-                                // A new archive starts with a clear search field,
-                                // not the previous archive's unrelated filter.
-                                view.query.clear();
-                                view.search_scroll = px(0.);
-                                view.search_layout = None;
-                            }
-                            view.preview_lines = view
-                                .model
-                                .preview
-                                .as_ref()
-                                .map(|p| preview_lines(&render_preview(&p.bytes)))
-                                .unwrap_or_default();
-                            cx.notify();
-                        }
-                    });
-                })
-                .detach();
-                cx.notify();
-            }
+            Ok(job) => self.dispatch_job(job, cx),
         }
+    }
+
+    fn dispatch_job(&mut self, job: Job, cx: &mut Context<Self>) {
+        let request = job.request.clone();
+        if matches!(
+            &request,
+            Request::Open { .. }
+                | Request::Activate { .. }
+                | Request::Close { .. }
+                | Request::Browse { .. }
+                | Request::Search { .. }
+        ) {
+            self.cursor = 0;
+            self.row_scroll = UniformListScrollHandle::new();
+            self.grid_scroll = ScrollHandle::new();
+            self.grid_layout = ScrollHandle::new();
+            self.grid_scroll_pending.set(None);
+            self.studio.cancel_column();
+        }
+        if self.model.preview.is_none() {
+            self.clear_prepared_text();
+            self.preview_horizontal = ScrollHandle::new();
+            self.preview_vertical = UniformListScrollHandle::new();
+        }
+        if self.model.image_preview.is_none() {
+            self.render_image = None;
+        }
+        let is_operation = matches!(
+            &request,
+            Request::Create { .. }
+                | Request::CreateMixed { .. }
+                | Request::CreateAdditional { .. }
+                | Request::Extract { .. }
+                | Request::ExtractFile { .. }
+                | Request::Verify { .. }
+        );
+        let created = matches!(
+            &request,
+            Request::Create { .. } | Request::CreateMixed { .. } | Request::CreateAdditional { .. }
+        );
+        let backend = self.backend.clone();
+        let executor = cx.background_executor().clone();
+        let id = job.id;
+        let accepted_control = job.control.clone();
+        let work = executor.spawn(async move {
+            let result = backend.execute(job.request, &job.control);
+            let prepared = match &result {
+                Ok(
+                    response @ (Response::Preview(_)
+                    | Response::AdditionalPreview { .. }
+                    | Response::ImagePreview(_)),
+                ) => {
+                    if let Err(error) = job.control.checkpoint() {
+                        return (Err(error), None);
+                    }
+                    let prepared = PreparedPreview::from_response(response);
+                    if let Err(error) = job.control.checkpoint() {
+                        return (Err(error), None);
+                    }
+                    prepared
+                }
+                _ => None,
+            };
+            (result, prepared)
+        });
+        cx.spawn(async move |this, cx| {
+            let (result, prepared) = work.await;
+            let returned_page = matches!(
+                &result,
+                Ok(Response::Page(_) | Response::AdditionalPage { .. })
+            );
+            let opened = match &result {
+                Ok(Response::Opened(a) | Response::AdditionalOpened { archive: a, .. }) => {
+                    Some(a.session)
+                }
+                _ => None,
+            };
+            let closed = match &result {
+                Ok(Response::Closed { session }) => Some(*session),
+                _ => None,
+            };
+            let output = if created {
+                match &result {
+                    Ok(
+                        Response::Completed(done)
+                        | Response::AdditionalCreated {
+                            completed: done, ..
+                        },
+                    ) => Some(done.output.clone()),
+                    _ => None,
+                }
+            } else {
+                None
+            };
+            let _ = this.update(cx, |view, cx| {
+                if !view.model.finish(id, result) {
+                    return;
+                }
+                let shell_parent = if view.shell_extract.as_ref().is_some_and(|(expected, _)| *expected == id) {
+                    view.shell_extract.take().map(|(_, parent)| parent)
+                } else { None };
+                if let Some(parent) = shell_parent {
+                    // Only an accepted, successful and non-cancelled ordinary
+                    // Open can authorize the exact shell action continuation.
+                    if let Some(session) = opened.filter(|session| view.model.session() == Some(*session)) {
+                        if !accepted_control.is_cancelled() && !matches!(view.model.notice, Some(Notice::Error(_) | Notice::Cancelled)) {
+                            let preset = match view.model.active_format() {
+                                Some(format) if format.capabilities.output == crate::format_contract::OutputMode::NewFile => {
+                                    view.error(UiError::new(ErrorKind::Unsupported,
+                                        crate::i18n::source(crate::i18n::Key::K009)), cx);
+                                    return;
+                                }
+                                Some(format) if format.capabilities.strict_only => ExtractionPreset::SyncEachFile,
+                                _ => ExtractionPreset::OsBuffered,
+                            };
+                            view.studio.page = StudioPage::Operations;
+                            view.start(Request::Extract { session, selection: Selection::All, destination: parent, preset }, cx);
+                            return;
+                        }
+                    }
+                }
+                if opened.is_some() && view.model.session() == opened && !matches!(view.model.notice, Some(Notice::Error(_) | Notice::Cancelled)) {
+                    view.studio.page = StudioPage::Archive;
+                    view.query.clear();
+                    view.search_scroll = px(0.);
+                    view.search_layout = None;
+                    view.studio.forward.clear();
+                }
+                if closed.is_some()
+                    && view.model.session().is_none()
+                    && !view
+                        .model
+                        .open_archives()
+                        .iter()
+                        .any(|tab| Some(tab.session) == closed)
+                {
+                    view.query.clear();
+                    view.search_scroll = px(0.);
+                    view.search_layout = None;
+                    view.studio.forward.clear();
+                    view.studio.cancel_column();
+                    if view.studio.page == StudioPage::Archive {
+                        view.studio.page = StudioPage::Recent;
+                        view.studio.sheet = None;
+                        view.pages.reset_context();
+                    }
+                }
+                view.accept_prepared_preview(prepared);
+                if view
+                    .studio
+                    .column_intent
+                    .is_some_and(|intent| intent.job == id)
+                {
+                    let intent = view
+                        .studio
+                        .column_intent
+                        .take()
+                        .expect("matching child intent");
+                    if returned_page
+                        && !matches!(
+                            view.model.notice,
+                            Some(Notice::Error(_) | Notice::Cancelled)
+                        )
+                        && view.studio.page == StudioPage::Archive
+                        && view.studio.sheet.is_none()
+                        && view.studio.view == StudioView::Columns
+                    {
+                        let index =
+                            view.model.page.as_ref().and_then(|page| {
+                                intent.index(id, view.studio.column_generation, page)
+                            });
+                        if let Some(index) = index {
+                            view.studio_select(index, false, false, cx);
+                        }
+                    }
+                }
+                if matches!(&request, Request::Close { .. }) {
+                    if let Some(path) = view.model.take_reopen_after_close(id, closed) {
+                        view.studio.sheet = None;
+                        view.pages.reset_context();
+                        view.start(Request::Open { path }, cx);
+                    }
+                }
+                if !is_operation {
+                    view.show_read_error();
+                }
+                if is_operation {
+                    view.pages.reset_context();
+                    view.studio.sheet = Some(StudioSheet::Result);
+                    if let Some(next) = view.model.take_next_write() {
+                        view.studio.page = StudioPage::Operations;
+                        view.studio.sheet = None;
+                        view.dispatch_job(next, cx);
+                    } else if let Some(path) = output {
+                        let accepted = matches!(&view.model.notice, Some(Notice::Completed(done) | Notice::AdditionalCreated { completed: done, .. }) if done.output == path);
+                        if view.pages.open_after_create && accepted {
+                            view.studio.sheet = None;
+                            view.start(Request::Open { path }, cx);
+                        }
+                    }
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+        cx.notify();
+    }
+
+    fn clear_prepared_text(&mut self) {
+        self.preview_lines.clear();
+        self.preview_alt_lines.clear();
+        self.preview_line_width = 0.;
+        self.preview_alt_width = 0.;
+    }
+
+    fn set_preview_hex(&mut self, hex: bool) {
+        if self.preview_hex != hex {
+            self.preview_hex = hex;
+            std::mem::swap(&mut self.preview_lines, &mut self.preview_alt_lines);
+            std::mem::swap(&mut self.preview_line_width, &mut self.preview_alt_width);
+        }
+    }
+
+    fn accept_prepared_preview(&mut self, prepared: Option<PreparedPreview>) {
+        if self.model.preview.is_none() {
+            self.clear_prepared_text();
+        }
+        if self.model.image_preview.is_none() {
+            self.render_image = None;
+        }
+        // The model has already accepted this exact JobId and validated its
+        // response. Never attach prepared data to a cancelled/stale selection.
+        // The current preview slot, not a possibly unrelated write notice,
+        // is authoritative; start cleared the old preview before dispatch.
+        match prepared {
+            Some(PreparedPreview::Text {
+                session,
+                entry,
+                auto,
+                hex,
+                auto_width,
+                hex_width,
+            }) if self
+                .model
+                .preview
+                .as_ref()
+                .is_some_and(|p| p.session == session && p.entry == entry) =>
+            {
+                self.preview_hex = false;
+                self.preview_lines = auto;
+                self.preview_alt_lines = hex;
+                self.preview_line_width = auto_width;
+                self.preview_alt_width = hex_width;
+            }
+            Some(PreparedPreview::Image {
+                session,
+                entry,
+                frame,
+            }) if self
+                .model
+                .image_preview
+                .as_ref()
+                .is_some_and(|p| p.session == session && p.entry == entry) =>
+            {
+                self.render_image = Some((session, entry, frame));
+            }
+            _ => {}
+        }
+    }
+
+    fn native_preview_image(&self) -> Option<Arc<gpui::RenderImage>> {
+        self.render_image
+            .as_ref()
+            .filter(|(session, entry, _)| {
+                self.model.session() == Some(*session) && self.model.preview_entry == Some(*entry)
+            })
+            .map(|(_, _, image)| image.clone())
     }
 
     fn prompt_options(
@@ -526,26 +1042,39 @@ impl Desktop {
             return;
         }
         self.dialog = true;
+        #[cfg(any(target_os = "macos", target_os = "windows"))]
+        let pick = archive_picker::prompt(self.model.format_catalog());
+        #[cfg(not(any(target_os = "macos", target_os = "windows")))]
         let pick = cx.prompt_for_paths(Self::prompt_options(
             true,
             false,
             false,
-            "Choose a ZIP archive",
+            crate::i18n::tr(crate::i18n::Key::K010),
         ));
         cx.spawn(async move |this, cx| {
             let result = pick.await;
             let _ = this.update(cx, |view, cx| {
                 view.dialog = false;
                 match result {
-                    Ok(Ok(Some(paths))) if paths.len() == 1 => view.start(
-                        Request::Open {
-                            path: paths[0].clone(),
-                        },
-                        cx,
-                    ),
+                    #[cfg(any(target_os = "macos", target_os = "windows"))]
+                    Ok(Ok(Some(path))) => view.start(Request::Open { path }, cx),
+                    #[cfg(any(target_os = "macos", target_os = "windows"))]
+                    Ok(Err(error)) => view.error(error, cx),
+                    #[cfg(not(any(target_os = "macos", target_os = "windows")))]
+                    Ok(Ok(Some(paths)))
+                        if paths.len() == 1
+                            && view.model.format_catalog().picker_accepts(&paths[0]) =>
+                    {
+                        view.start(
+                            Request::Open {
+                                path: paths[0].clone(),
+                            },
+                            cx,
+                        )
+                    }
                     Ok(Ok(None)) => cx.notify(),
                     _ => view.error(
-                        UiError::new(ErrorKind::Io, "Could not select one archive"),
+                        UiError::new(ErrorKind::Io, crate::i18n::source(crate::i18n::Key::K011)),
                         cx,
                     ),
                 }
@@ -570,14 +1099,11 @@ impl Desktop {
             mixed,
             true,
             match preset {
-                CreatePreset::Standard => "Choose files for a new ZIP",
-                CreatePreset::Fast => "Choose files for a fast ZIP (larger archive possible)",
-                CreatePreset::ExperimentalFast => {
-                    "Choose files for Experimental Fast (may be slower or larger than Fast)"
-                }
-                CreatePreset::Store => {
-                    "Choose files for a ZIP without compression (much larger archive possible)"
-                }
+                CreatePreset::Standard => crate::i18n::tr(crate::i18n::Key::K012),
+                CreatePreset::Parallel => crate::i18n::tr(crate::i18n::Key::K013),
+                CreatePreset::Fast => crate::i18n::tr(crate::i18n::Key::K014),
+                CreatePreset::ExperimentalFast => crate::i18n::tr(crate::i18n::Key::K015),
+                CreatePreset::Store => crate::i18n::tr(crate::i18n::Key::K016),
             },
         ));
         cx.spawn(async move |this, cx| {
@@ -593,7 +1119,7 @@ impl Desktop {
                 _ => {
                     view.dialog = false;
                     view.error(
-                        UiError::new(ErrorKind::Io, "Could not select input files"),
+                        UiError::new(ErrorKind::Io, crate::i18n::source(crate::i18n::Key::K017)),
                         cx,
                     );
                 }
@@ -616,14 +1142,11 @@ impl Desktop {
             true,
             true,
             match preset {
-                CreatePreset::Standard => "Choose folders for a new ZIP",
-                CreatePreset::Fast => "Choose folders for a fast ZIP (larger archive possible)",
-                CreatePreset::ExperimentalFast => {
-                    "Choose folders for Experimental Fast (may be slower or larger than Fast)"
-                }
-                CreatePreset::Store => {
-                    "Choose folders for a ZIP without compression (much larger archive possible)"
-                }
+                CreatePreset::Standard => crate::i18n::tr(crate::i18n::Key::K018),
+                CreatePreset::Parallel => crate::i18n::tr(crate::i18n::Key::K019),
+                CreatePreset::Fast => crate::i18n::tr(crate::i18n::Key::K020),
+                CreatePreset::ExperimentalFast => crate::i18n::tr(crate::i18n::Key::K021),
+                CreatePreset::Store => crate::i18n::tr(crate::i18n::Key::K022),
             },
         ));
         cx.spawn(async move |this, cx| {
@@ -639,7 +1162,7 @@ impl Desktop {
                 _ => {
                     view.dialog = false;
                     view.error(
-                        UiError::new(ErrorKind::Io, "Could not select input folders"),
+                        UiError::new(ErrorKind::Io, crate::i18n::source(crate::i18n::Key::K023)),
                         cx,
                     );
                 }
@@ -675,7 +1198,7 @@ impl Desktop {
                     ),
                     Ok(Ok(None)) => cx.notify(),
                     _ => view.error(
-                        UiError::new(ErrorKind::Io, "Could not choose an output path"),
+                        UiError::new(ErrorKind::Io, crate::i18n::source(crate::i18n::Key::K024)),
                         cx,
                     ),
                 }
@@ -695,7 +1218,7 @@ impl Desktop {
             true,
             false,
             true,
-            "Mixed ZIP 1/2: choose files for balanced compression",
+            crate::i18n::tr(crate::i18n::Key::K025),
         ));
         cx.spawn(async move |this, cx| {
             let result = pick.await;
@@ -710,7 +1233,7 @@ impl Desktop {
                 _ => {
                     view.dialog = false;
                     view.error(
-                        UiError::new(ErrorKind::Io, "Could not select balanced inputs"),
+                        UiError::new(ErrorKind::Io, crate::i18n::source(crate::i18n::Key::K026)),
                         cx,
                     );
                 }
@@ -725,7 +1248,7 @@ impl Desktop {
             true,
             false,
             true,
-            "Mixed ZIP 2/2: choose already-compressed files to store (archive may be much larger)",
+            crate::i18n::tr(crate::i18n::Key::K027),
         ));
         cx.spawn(async move |this, cx| {
             let result = pick.await;
@@ -740,7 +1263,7 @@ impl Desktop {
                 _ => {
                     view.dialog = false;
                     view.error(
-                        UiError::new(ErrorKind::Io, "Could not select stored inputs"),
+                        UiError::new(ErrorKind::Io, crate::i18n::source(crate::i18n::Key::K028)),
                         cx,
                     );
                 }
@@ -775,7 +1298,7 @@ impl Desktop {
                     ),
                     Ok(Ok(None)) => cx.notify(),
                     _ => view.error(
-                        UiError::new(ErrorKind::Io, "Could not choose an output path"),
+                        UiError::new(ErrorKind::Io, crate::i18n::source(crate::i18n::Key::K024)),
                         cx,
                     ),
                 }
@@ -800,102 +1323,6 @@ impl Desktop {
         cx.notify();
     }
 
-    fn extract_dialog(&mut self, all: bool, cx: &mut Context<Self>) {
-        let Some(session) = self.model.session() else {
-            return;
-        };
-        if self.dialog
-            || self.probe
-            || self.model.is_busy(JobClass::Write)
-            || self.model.is_opening()
-        {
-            return;
-        }
-        let selection = if all {
-            Selection::All
-        } else {
-            if let Some(row) = self.model.single_file_selection() {
-                if let RowTarget::Entry(entry) = row.target {
-                    let suggestion = suggested_filename(&row.name);
-                    self.extract_file_dialog(session, entry, suggestion, cx);
-                    return;
-                }
-            }
-            let targets = self.model.selected.iter().copied().collect::<Vec<_>>();
-            if targets.is_empty() {
-                return;
-            }
-            Selection::Targets(targets)
-        };
-        let preset = self.extraction_preset;
-        self.dialog = true;
-        let pick = cx.prompt_for_paths(Self::prompt_options(
-            false,
-            true,
-            false,
-            "Choose parent folder for extraction (a new folder will be created)",
-        ));
-        cx.spawn(async move |this, cx| {
-            let result = pick.await;
-            let _ = this.update(cx, |view, cx| {
-                view.dialog = false;
-                match result {
-                    Ok(Ok(Some(paths))) if paths.len() == 1 => view.start(
-                        Request::Extract {
-                            session,
-                            selection,
-                            destination: paths[0].clone(),
-                            preset,
-                        },
-                        cx,
-                    ),
-                    Ok(Ok(None)) => cx.notify(),
-                    _ => view.error(
-                        UiError::new(ErrorKind::Io, "Could not choose extraction destination"),
-                        cx,
-                    ),
-                }
-            });
-        })
-        .detach();
-        cx.notify();
-    }
-
-    fn extract_file_dialog(
-        &mut self,
-        session: SessionId,
-        entry: EntryId,
-        suggestion: String,
-        cx: &mut Context<Self>,
-    ) {
-        self.dialog = true;
-        let directory = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
-        let save = cx.prompt_for_new_path(&directory, Some(&suggestion));
-        cx.spawn(async move |this, cx| {
-            let result = save.await;
-            let _ = this.update(cx, |view, cx| {
-                view.dialog = false;
-                match result {
-                    Ok(Ok(Some(output))) => view.start(
-                        Request::ExtractFile {
-                            session,
-                            entry,
-                            output,
-                        },
-                        cx,
-                    ),
-                    Ok(Ok(None)) => cx.notify(),
-                    _ => view.error(
-                        UiError::new(ErrorKind::Io, "Could not choose a file output path"),
-                        cx,
-                    ),
-                }
-            });
-        })
-        .detach();
-        cx.notify();
-    }
-
     fn browse(&mut self, folder: FolderId, offset: usize, cx: &mut Context<Self>) {
         if self.dialog || self.model.is_opening() {
             return;
@@ -915,7 +1342,11 @@ impl Desktop {
     }
 
     fn search(&mut self, offset: usize, cx: &mut Context<Self>) {
-        if self.dialog || self.model.is_opening() {
+        if self.studio.page != StudioPage::Archive {
+            cx.notify();
+            return;
+        }
+        if self.dialog || self.studio.sheet.is_some() || self.model.is_opening() {
             return;
         }
         let Some(session) = self.model.session() else {
@@ -1000,14 +1431,33 @@ impl Desktop {
         match target {
             RowTarget::Folder(folder) => self.browse(folder, 0, cx),
             RowTarget::Entry(entry) if supported && self.model.focus_preview(entry) => {
-                self.preview_lines.clear();
-                self.preview_preference = PreviewPreference::Shown;
+                self.clear_prepared_text();
                 if let Some(session) = self.model.session() {
+                    let image = self.model.active_format().is_none()
+                        && self
+                            .model
+                            .page
+                            .as_ref()
+                            .and_then(|page| page.rows.get(index))
+                            .is_some_and(|row| {
+                                row.size.is_some_and(|size| {
+                                    size > 0 && size <= IMAGE_INPUT_LIMIT as u64
+                                }) && row.name.rsplit_once('.').is_some_and(|(_, extension)| {
+                                    matches!(
+                                        extension.to_ascii_lowercase().as_str(),
+                                        "png" | "jpg" | "jpeg"
+                                    )
+                                })
+                            });
                     self.start(
-                        Request::Preview {
-                            session,
-                            entry,
-                            limit: PREVIEW_LIMIT,
+                        if image {
+                            Request::ImagePreview { session, entry }
+                        } else {
+                            Request::Preview {
+                                session,
+                                entry,
+                                limit: PREVIEW_LIMIT,
+                            }
                         },
                         cx,
                     );
@@ -1020,8 +1470,44 @@ impl Desktop {
     fn browse_keys(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
         let key = event.keystroke.key.as_str();
         let modifiers = event.keystroke.modifiers;
+        if self.marquee.is_some() {
+            if key == "escape" {
+                self.cancel_marquee(cx);
+            }
+            cx.stop_propagation();
+            return;
+        }
         if modifiers.control || modifiers.platform {
             // Standard shortcuts are registered as GPUI actions.
+            return;
+        }
+        if key == "escape" && self.studio.sheet.is_some() && !self.dialog {
+            let dismissed = self.studio.sheet.take();
+            if dismissed == Some(StudioSheet::Result)
+                && matches!(
+                    self.model.notice,
+                    Some(Notice::Error(_) | Notice::Cancelled)
+                )
+            {
+                self.model.notice = None;
+            }
+            self.pages.reset_context();
+            if let Some(focus) = self.sheet_return_focus.take() {
+                window.focus(&focus)
+            } else {
+                window.focus(&self.browser_focus)
+            };
+            cx.stop_propagation();
+            cx.notify();
+            return;
+        }
+        if key == "escape"
+            && self.studio.sheet.is_none()
+            && !self.dialog
+            && self.pages.dismiss_format_picker(window)
+        {
+            cx.stop_propagation();
+            cx.notify();
             return;
         }
         if key == "escape" && self.menu_group.take().is_some() {
@@ -1030,9 +1516,33 @@ impl Desktop {
             cx.notify();
             return;
         }
+        if self.studio.sheet.is_some() {
+            if key == "tab" {
+                // Cycle within the real modal focus subtree; never dispatch
+                // underlying archive navigation while a sheet is active.
+                for _ in 0..512 {
+                    if modifiers.shift {
+                        window.focus_prev();
+                    } else {
+                        window.focus_next();
+                    }
+                    if self.sheet_focus.contains_focused(window, cx) {
+                        break;
+                    }
+                }
+                if !self.sheet_focus.contains_focused(window, cx) {
+                    window.focus(&self.sheet_focus);
+                }
+                cx.stop_propagation();
+            }
+            return;
+        }
         // Ordinary printable keys are handled by the platform input handler
         // while the search field owns focus, never by browser navigation.
         if key == "tab" {
+            // Preserve real keyboard focus feedback without the Mac mouse-click ring.
+            self.studio.toolbar_keyboard_focus = true;
+            cx.notify();
             if modifiers.shift {
                 window.focus_prev();
             } else {
@@ -1041,11 +1551,22 @@ impl Desktop {
             cx.stop_propagation();
             return;
         }
-        if !self.browser_focus.is_focused(window) {
+        if !self.browser_focus.is_focused(window) || self.studio.page != StudioPage::Archive {
             return;
         }
         let count = self.model.page.as_ref().map_or(0, |p| p.rows.len());
-        if let Some(navigation) = browser_navigation(key, self.cursor, count) {
+        let navigation = if self.studio.view == StudioView::Gallery {
+            studio_shell::grid_navigation(key, self.cursor, count, 1)
+        } else if self.studio.view == StudioView::Grid {
+            let viewport = window.viewport_size();
+            let layout =
+                studio_shell::StudioLayout::new(viewport.width.into(), viewport.height.into());
+            let (columns, _) = layout.grid_geometry(self.studio.inspector_visible);
+            studio_shell::grid_navigation(key, self.cursor, count, columns)
+        } else {
+            browser_navigation(key, self.cursor, count)
+        };
+        if let Some(navigation) = navigation {
             match navigation {
                 BrowserNavigation::Move(cursor) => {
                     let strategy = if cursor < self.cursor {
@@ -1054,7 +1575,17 @@ impl Desktop {
                         ScrollStrategy::Bottom
                     };
                     self.cursor = cursor;
-                    self.row_scroll.scroll_to_item(cursor, strategy);
+                    self.studio.grid_keyboard_focus = true;
+                    if self.studio.view == StudioView::Grid {
+                        self.request_grid_focus_scroll(cursor);
+                    } else if self.studio.view == StudioView::Gallery {
+                        self.studio_select(cursor, false, false, cx);
+                        self.grid_scroll.scroll_to_item(cursor);
+                    } else if cfg!(target_os = "macos") {
+                        self.grid_scroll.scroll_to_item(cursor);
+                    } else {
+                        self.row_scroll.scroll_to_item(cursor, strategy);
+                    }
                 }
                 BrowserNavigation::PreviousPage => self.advance(false, cx),
                 BrowserNavigation::NextPage => self.advance(true, cx),
@@ -1064,7 +1595,7 @@ impl Desktop {
             return;
         }
         match key {
-            "enter" => self.activate_row(self.cursor, modifiers.shift, cx),
+            "enter" => self.studio_select(self.cursor, modifiers.shift, true, cx),
             "space" if modifiers.shift => self.toggle_row(self.cursor, cx),
             "space" => {
                 if self
@@ -1074,12 +1605,17 @@ impl Desktop {
                     .and_then(|p| p.rows.get(self.cursor))
                     .is_some_and(|row| row.supported && matches!(row.target, RowTarget::Entry(_)))
                 {
-                    self.activate_row(self.cursor, false, cx);
+                    self.studio_select(self.cursor, false, true, cx);
                 }
             }
             "escape" => {
-                for class in [JobClass::Write, JobClass::Browse, JobClass::Preview] {
-                    self.model.cancel(class);
+                if let Some(job) = self.model.job(JobClass::Write) {
+                    self.pages.capture_cancel(job.id);
+                    self.studio.sheet = Some(StudioSheet::Cancel);
+                } else {
+                    for class in [JobClass::Browse, JobClass::Preview] {
+                        self.model.cancel(class);
+                    }
                 }
             }
             "backspace" => {
@@ -1125,12 +1661,16 @@ impl Desktop {
             let extend = keystroke.modifiers.shift;
             match key {
                 "enter" => {
-                    self.search(0, cx);
+                    if self.studio.page == StudioPage::Archive {
+                        self.search(0, cx);
+                    }
                     window.focus(&self.browser_focus);
                 }
                 "escape" => {
                     self.query.clear();
-                    self.search(0, cx);
+                    if self.studio.page == StudioPage::Archive {
+                        self.search(0, cx);
+                    }
                     window.focus(&self.browser_focus);
                 }
                 "left" => self.query.left(extend),
@@ -1169,6 +1709,7 @@ impl Desktop {
         let entity = cx.entity();
         let paint_entity = entity.clone();
         let focus = self.search_focus.clone();
+        let palette = self.appearance.palette();
         canvas(
             move |bounds, window, cx| {
                 let view = entity.read(cx);
@@ -1176,7 +1717,7 @@ impl Desktop {
                 let query = view.query.text();
                 let placeholder = query.is_empty();
                 let display = SharedString::from(if placeholder {
-                    "Search archive".to_owned()
+                    crate::i18n::tr(crate::i18n::Key::K029).to_owned()
                 } else {
                     query.to_owned()
                 });
@@ -1184,7 +1725,12 @@ impl Desktop {
                 let run = TextRun {
                     len: display.len(),
                     font: style.font(),
-                    color: rgb(if placeholder { MUTED } else { TEXT }).into(),
+                    color: rgb(if placeholder {
+                        palette.muted
+                    } else {
+                        palette.text
+                    })
+                    .into(),
                     background_color: None,
                     underline: None,
                     strikethrough: None,
@@ -1198,7 +1744,7 @@ impl Desktop {
                         TextRun {
                             len: mark.len(),
                             underline: Some(UnderlineStyle {
-                                color: Some(rgb(ACCENT).into()),
+                                color: Some(rgb(palette.accent).into()),
                                 thickness: px(1.),
                                 wavy: false,
                             }),
@@ -1264,7 +1810,7 @@ impl Desktop {
                             point(a.min(b), bounds.top()),
                             point(a.max(b), bounds.bottom()),
                         );
-                        window.paint_quad(fill(highlight, rgb(ACCENT_BG)));
+                        window.paint_quad(fill(highlight, rgb(palette.accent_bg)));
                     }
                     let _ = layout
                         .line
@@ -1273,7 +1819,7 @@ impl Desktop {
                         let x = layout.x_for_index(caret);
                         window.paint_quad(fill(
                             Bounds::new(point(x, bounds.top()), size(px(1.), bounds.size.height)),
-                            rgb(ACCENT),
+                            rgb(palette.accent),
                         ));
                     }
                 });
@@ -1287,161 +1833,19 @@ impl Desktop {
         .h(px(20.))
     }
 
-    fn row_element(
-        &self,
-        index: usize,
-        show_method: bool,
-        list_focused: bool,
-        cx: &Context<Self>,
-    ) -> Stateful<Div> {
-        let row = &self.model.page.as_ref().expect("list page").rows[index];
-        let selected = self.model.selected.contains(&row.target);
-        let support = row.supported;
-        let active = index == self.cursor;
-        let indicator = row_cursor_border(active, list_focused);
-        let folder = matches!(row.target, RowTarget::Folder(_));
-        let label = if folder { "DIR" } else { "FILE" };
-        let key = match row.target {
-            RowTarget::Folder(id) => format!("folder-{id}"),
-            RowTarget::Entry(id) => format!("entry-{id}"),
-        };
-        let color = if selected {
-            ACCENT_BG
-        } else if active {
-            SURFACE
-        } else {
-            BG
-        };
-        div()
-            .id(SharedString::from(key))
-            .w_full()
-            .h(px(50.))
-            .flex()
-            .items_center()
-            .gap_3()
-            .px_3()
-            .bg(rgb(color))
-            .border_l_2()
-            .border_b_1()
-            .border_color(rgb(indicator))
-            .hover(|s| s.bg(rgb(0x29313c)))
-            .cursor_pointer()
-            .on_click(cx.listener(move |view, event: &ClickEvent, window, cx| {
-                if !event.standard_click() {
-                    return;
-                }
-                window.focus(&view.browser_focus);
-                let modifiers = event.modifiers();
-                view.activate_row(
-                    index,
-                    modifiers.control || modifiers.platform || modifiers.shift,
-                    cx,
-                );
-            }))
-            .child(
-                div()
-                    .id("row-selection")
-                    .w(px(22.))
-                    .h(px(22.))
-                    .flex_shrink_0()
-                    .rounded_md()
-                    .border_1()
-                    .border_color(rgb(if selected { ACCENT } else { CONTROL_BORDER }))
-                    .bg(rgb(if selected { ACCENT_BG } else { SURFACE }))
-                    .text_color(rgb(if support { ACCENT } else { MUTED }))
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .child(if selected { "✓" } else { " " })
-                    .on_click(cx.listener(move |view, event: &ClickEvent, window, cx| {
-                        if event.standard_click() {
-                            window.focus(&view.browser_focus);
-                            if support {
-                                view.toggle_row(index, cx);
-                            }
-                            cx.stop_propagation();
-                        }
-                    })),
-            )
-            .child(
-                div()
-                    .w(px(46.))
-                    .h(px(26.))
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .rounded_md()
-                    .text_xs()
-                    .text_color(rgb(if folder { ACCENT } else { MUTED }))
-                    .bg(rgb(SURFACE))
-                    .child(label),
-            )
-            .child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .overflow_hidden()
-                    .flex()
-                    .flex_col()
-                    .child(
-                        div()
-                            .truncate()
-                            .text_sm()
-                            .text_color(rgb(TEXT))
-                            .child(SharedString::from(row.name.clone())),
-                    )
-                    .child(div().truncate().text_xs().text_color(rgb(MUTED)).child(
-                        SharedString::from(if !support && !show_method {
-                            if row.detail.is_empty() {
-                                "Unsupported".to_owned()
-                            } else {
-                                format!("Unsupported · {}", row.detail)
-                            }
-                        } else {
-                            row.detail.clone()
-                        }),
-                    )),
-            )
-            .child(
-                div()
-                    .w(px(90.))
-                    .text_xs()
-                    .text_color(rgb(MUTED))
-                    .child(row.size.map(format_size).unwrap_or_else(|| "—".into())),
-            )
-            .children(show_method.then(|| {
-                div()
-                    .w(px(76.))
-                    .flex_shrink_0()
-                    .text_xs()
-                    .text_color(rgb(if row.supported { MUTED } else { ERROR }))
-                    .child(if row.supported {
-                        row.method.clone().unwrap_or_default()
-                    } else {
-                        "Unsupported".into()
-                    })
-            }))
-            .child(if folder {
-                "›"
-            } else if selected {
-                "●"
-            } else {
-                " "
-            })
-    }
-
     fn windows_menu(&self, cx: &Context<Self>) -> impl IntoElement {
         // GPUI 0.2.2 stores Windows app-menu metadata without displaying a
         // Win32 menu bar. This keyboard-focusable in-window bar uses the same
         // guarded commands. On macOS the system menu is used instead.
+        let palette = self.appearance.palette();
         let state = self.command_state(self.menu_group == Some(MenuGroup::Edit));
         div()
             .w_full()
             .flex()
             .flex_col()
-            .bg(rgb(PANEL))
+            .bg(rgb(palette.panel))
             .border_b_1()
-            .border_color(rgb(LINE))
+            .border_color(rgb(palette.line))
             .child(
                 div()
                     .flex()
@@ -1450,6 +1854,7 @@ impl Desktop {
                     .py_1()
                     .children(MenuGroup::ALL.into_iter().map(|group| {
                         button(
+                            palette,
                             group.label(),
                             group.label(),
                             self.menu_group == Some(group),
@@ -1469,6 +1874,7 @@ impl Desktop {
                 div().flex().flex_wrap().gap_2().px_3().py_1().children(
                     group.commands().iter().copied().map(|command| {
                         button(
+                            palette,
                             command.id(),
                             command.label(),
                             false,
@@ -1488,140 +1894,8 @@ impl Desktop {
             }))
     }
 
-    fn toolbar(&self, layout: BrowserLayout, cx: &Context<Self>) -> impl IntoElement {
-        let write = self.model.is_busy(JobClass::Write);
-        let enabled = !self.probe && !self.dialog && !write;
-        let has_archive = self.model.session().is_some() && !self.model.is_opening();
-        div()
-            .w_full()
-            .flex()
-            .flex_col()
-            .gap_3()
-            .p_3()
-            .bg(rgb(PANEL))
-            .border_b_1()
-            .border_color(rgb(LINE))
-            .child(
-                div()
-                    .w_full()
-                    .flex()
-                    .items_center()
-                    .justify_between()
-                    .child(
-                        div()
-                            .flex()
-                            .items_center()
-                            .gap_3()
-                            .child(
-                                div()
-                                    .text_xl()
-                                    .font_weight(gpui::FontWeight::BOLD)
-                                    .child("Quark"),
-                            )
-                            .child(div().text_xs().text_color(rgb(MUTED)).child("ZIP / ZIP64")),
-                    )
-                    .child(button(
-                        "preview-toggle",
-                        if layout.preview == PreviewPlacement::Hidden {
-                            "Show preview"
-                        } else {
-                            "Hide preview"
-                        },
-                        false,
-                        true,
-                        cx.listener(move |view, _, _, cx| {
-                            view.preview_preference = layout.toggle();
-                            cx.notify();
-                        }),
-                    ))
-                    .child(
-                        div()
-                            .text_xs()
-                            .text_color(rgb(if self.probe { ERROR } else { MUTED }))
-                            .child(if self.probe {
-                                "Development shell · backend disconnected"
-                            } else {
-                                "Local archive browser"
-                            }),
-                    ),
-            )
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap_2()
-                    .child(button(
-                        "open",
-                        "Open",
-                        true,
-                        self.command_state(false).allows(Command::Open),
-                        cx.listener(|v, _, window, cx| v.run_command(Command::Open, window, cx)),
-                    ))
-                    .child(button(
-                        "create",
-                        "New ZIP",
-                        false,
-                        self.command_state(false).allows(Command::Create),
-                        cx.listener(|v, _, window, cx| v.run_command(Command::Create, window, cx)),
-                    ))
-                    .child(button(
-                        "create-folder",
-                        "ZIP folder",
-                        false,
-                        self.command_state(false).allows(Command::CreateFolder),
-                        cx.listener(|v, _, window, cx| {
-                            v.run_command(Command::CreateFolder, window, cx)
-                        }),
-                    ))
-                    .child(button(
-                        "extract-selected",
-                        "Extract selected",
-                        false,
-                        enabled && has_archive && !self.model.selected.is_empty(),
-                        cx.listener(|v, _, _, cx| v.extract_dialog(false, cx)),
-                    ))
-                    .child(button(
-                        "extract-all",
-                        "Extract all",
-                        false,
-                        enabled && has_archive,
-                        cx.listener(|v, _, _, cx| v.extract_dialog(true, cx)),
-                    ))
-                    .child(div().flex_1())
-                    .child(button(
-                        "cancel",
-                        "Cancel",
-                        false,
-                        self.command_state(false).allows(Command::Cancel),
-                        cx.listener(|v, _, window, cx| v.run_command(Command::Cancel, window, cx)),
-                    )),
-            )
-            .when(has_archive, |toolbar| toolbar.child(
-                div()
-                    .w_full()
-                    .flex()
-                    .flex_wrap()
-                    .items_center()
-                    .gap_2()
-                    .child(button(
-                        "extraction-durability",
-                        if self.extraction_preset == ExtractionPreset::SyncEachFile { "Sync each file: On" } else { "Sync each file: Off" },
-                        self.extraction_preset == ExtractionPreset::SyncEachFile,
-                        enabled,
-                        cx.listener(|v, _, _, cx| v.toggle_extraction_durability(cx)),
-                    ).on_key_down(cx.listener(|v, event: &KeyDownEvent, _, cx| {
-                        if matches!(event.keystroke.key.as_str(), "enter" | "space") {
-                            v.toggle_extraction_durability(cx);
-                            cx.stop_propagation();
-                        }
-                    })))
-                    .child(div().flex_1().min_w(px(220.)).text_xs().text_color(rgb(MUTED)).child(
-                        "Multi-file extraction: OS-buffered is faster, but power loss may lose data and delayed writeback errors may not be reported. Marked extractions or those with fewer than two files always synchronize; no mode guarantees crash recovery.",
-                    )),
-            ))
-    }
-
     fn nav(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let palette = self.appearance.palette();
         let session = self.model.session();
         let crumb_enabled = session.is_some() && !self.dialog && !self.model.is_opening();
         let path = self
@@ -1669,7 +1943,7 @@ impl Desktop {
             for (index, crumb) in page.breadcrumbs.iter().enumerate() {
                 let folder = crumb.folder;
                 let label = if crumb.label.is_empty() {
-                    "Archive".into()
+                    crate::i18n::tr(crate::i18n::Key::K030).into()
                 } else {
                     crumb.label.clone()
                 };
@@ -1691,15 +1965,20 @@ impl Desktop {
                         .px_1()
                         .rounded_sm()
                         .border_1()
-                        .border_color(rgb(BG))
-                        .focus(|style| style.border_color(rgb(FOCUS_BORDER)).bg(rgb(FOCUS_BG)))
+                        .border_color(rgb(palette.bg))
+                        .focus(move |style| {
+                            style
+                                .border_color(rgb(palette.focus_border))
+                                .bg(rgb(palette.focus_bg))
+                        })
                         .text_sm()
-                        .text_color(rgb(ACCENT))
+                        .text_color(rgb(palette.accent))
                         .cursor_pointer()
                         .on_click(cx.listener(move |v, _, window, cx| {
                             if crumb_enabled {
                                 // Navigating can remove the focused breadcrumb.
                                 window.focus(&v.browser_focus);
+                                v.studio.forward.clear();
                                 v.browse(folder, 0, cx);
                             }
                         }))
@@ -1710,192 +1989,39 @@ impl Desktop {
             crumbs = crumbs.child(
                 div()
                     .text_sm()
-                    .text_color(rgb(MUTED))
-                    .child("No archive selected"),
+                    .text_color(rgb(palette.muted))
+                    .child(crate::i18n::tr(crate::i18n::Key::K031)),
             );
         }
-        let search_enabled =
-            self.model.session().is_some() && !self.dialog && !self.model.is_opening();
-        div()
-            .w_full()
-            .flex()
-            .items_center()
-            .justify_between()
-            .gap_3()
-            .p_3()
-            .border_b_1()
-            .border_color(rgb(LINE))
-            .child(crumbs)
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap_2()
-                    .child(
-                        div()
-                            .id("search-input")
-                            .track_focus(&self.search_focus)
-                            .tab_index(0)
-                            .tab_stop(true)
-                            .h(px(34.))
-                            .w(px(230.))
-                            .flex()
-                            .items_center()
-                            .px_3()
-                            .rounded_md()
-                            .border_1()
-                            .border_color(rgb(LINE))
-                            .bg(rgb(SURFACE))
-                            .focus(|s| s.border_color(rgb(ACCENT)))
-                            .on_mouse_down(MouseButton::Left, cx.listener(Self::search_mouse_down))
-                            .on_key_down(cx.listener(Self::search_keys))
-                            .child(self.search_text(cx)),
-                    )
-                    .child(button(
-                        "search",
-                        "Search",
-                        false,
-                        search_enabled,
-                        cx.listener(|v, _, _, cx| v.search(0, cx)),
-                    )),
-            )
-    }
-
-    fn file_panel(&self, layout: BrowserLayout, cx: &Context<Self>) -> impl IntoElement {
-        let count = self.model.page.as_ref().map_or(0, |p| p.rows.len());
-        let page = self.model.page.as_ref();
-        let info = page
-            .map(|p| {
-                let start = if p.rows.is_empty() { 0 } else { p.offset + 1 };
-                format!(
-                    "{}–{} of {} · {} selected",
-                    start,
-                    p.offset + p.rows.len(),
-                    p.total,
-                    self.model.selected.len()
-                )
-            })
-            .unwrap_or_else(|| "No files".into());
-        let enabled = !self.model.is_busy(JobClass::Browse);
-        let show_method = layout.show_method_column();
-        let mut panel = div().flex_1().min_w_0().min_h_0().flex().flex_col().child(
-            div()
-                .h(px(32.))
-                .flex()
-                .items_center()
-                .px_3()
-                .gap_3()
-                .bg(rgb(PANEL))
-                .text_xs()
-                .text_color(rgb(MUTED))
-                .child(div().w(px(22.)).child("SEL"))
-                .child(div().w(px(46.)).child("TYPE"))
-                .child(div().flex_1().child("NAME"))
-                .child(div().w(px(90.)).child("SIZE"))
-                .children(show_method.then(|| div().w(px(76.)).child("METHOD"))),
-        );
-
-        if count == 0 {
-            let title = if self.model.is_busy(JobClass::Browse) {
-                "Opening archive…"
-            } else if self.model.archive.is_some() {
-                "No entries here"
-            } else if self.probe {
-                "Quark development shell"
-            } else {
-                "Open a ZIP archive"
-            };
-            let subtitle = if self.probe {
-                "Archive operations disabled; real engine integration pending."
-            } else if self.model.archive.is_some() {
-                "Try a different folder or search."
-            } else {
-                "Choose Open or drop one archive into the window."
-            };
-            panel = panel.child(
-                div()
-                    .flex_1()
-                    .flex()
-                    .flex_col()
-                    .items_center()
-                    .justify_center()
-                    .gap_3()
-                    .child(div().text_xl().text_color(rgb(TEXT)).child(title))
-                    .child(div().text_sm().text_color(rgb(MUTED)).child(subtitle)),
-            );
-        } else {
-            panel = panel.child(
-                uniform_list(
-                    "archive-list",
-                    count,
-                    cx.processor(move |view, range: std::ops::Range<usize>, window, cx| {
-                        let list_focused = view.browser_focus.is_focused(window);
-                        range
-                            .map(|index| view.row_element(index, show_method, list_focused, cx))
-                            .collect::<Vec<_>>()
-                    }),
-                )
-                .track_scroll(self.row_scroll.clone())
-                .flex_1()
-                .h_full(),
-            );
-        }
-        panel.child(
-            div()
-                .h(px(44.))
-                .w_full()
-                .flex()
-                .items_center()
-                .justify_between()
-                .px_3()
-                .border_t_1()
-                .border_color(rgb(LINE))
-                .child(div().text_xs().text_color(rgb(MUTED)).child(info))
-                .child(
-                    div()
-                        .flex()
-                        .gap_2()
-                        .child(button(
-                            "previous",
-                            "Previous",
-                            false,
-                            enabled && page.and_then(BrowserPage::previous_offset).is_some(),
-                            cx.listener(|v, _, _, cx| v.advance(false, cx)),
-                        ))
-                        .child(button(
-                            "next",
-                            "Next",
-                            false,
-                            enabled && page.and_then(BrowserPage::next_offset).is_some(),
-                            cx.listener(|v, _, _, cx| v.advance(true, cx)),
-                        )),
-                ),
-        )
+        crumbs
     }
 
     fn preview_panel(&self, layout: BrowserLayout, cx: &Context<Self>) -> impl IntoElement {
+        let palette = self.appearance.palette();
         let label = self
             .model
             .preview
             .as_ref()
             .map(|p| {
-                format!(
-                    "{} bytes · {}",
-                    p.bytes.len(),
-                    if p.truncated {
-                        "Partial preview · CRC not verified"
+                crate::ui_fmt!(
+                    K427,
+                    crate::i18n::num(p.bytes.len() as u64),
+                    if let Some(integrity) = self.model.additional_preview_integrity {
+                        crate::format_contract::preview_status_ru(integrity)
+                    } else if p.truncated {
+                        crate::i18n::tr(crate::i18n::Key::K032)
                     } else if p.crc_verified {
-                        "CRC verified"
+                        crate::i18n::tr(crate::i18n::Key::K428)
                     } else {
-                        "CRC not verified"
+                        crate::i18n::tr(crate::i18n::Key::K429)
                     }
                 )
             })
             .unwrap_or_else(|| {
                 if self.model.is_busy(JobClass::Preview) {
-                    "Reading prefix…".into()
+                    crate::i18n::tr(crate::i18n::Key::K033).into()
                 } else {
-                    "Select a supported file".into()
+                    crate::i18n::tr(crate::i18n::Key::K034).into()
                 }
             });
         let preview_count = self.preview_lines.len();
@@ -1903,7 +2029,7 @@ impl Desktop {
             PreviewPlacement::Side { width } => width,
             _ => layout.list_width,
         };
-        let content_width = preview_width(&self.preview_lines, panel_width);
+        let content_width = panel_width.max(self.preview_line_width);
         let horizontal = content_width > panel_width;
         let panel = div()
             .min_h_0()
@@ -1911,8 +2037,8 @@ impl Desktop {
             .flex_shrink_0()
             .flex()
             .flex_col()
-            .bg(rgb(PANEL))
-            .border_color(rgb(LINE));
+            .bg(rgb(palette.panel))
+            .border_color(rgb(palette.line));
         let panel = match layout.preview {
             PreviewPlacement::Side { width } => panel.w(px(width)).h_full().border_l_1(),
             PreviewPlacement::Below { height } => panel.w_full().h(px(height)).border_t_1(),
@@ -1926,12 +2052,12 @@ impl Desktop {
                     .items_center()
                     .px_3()
                     .border_b_1()
-                    .border_color(rgb(LINE))
+                    .border_color(rgb(palette.line))
                     .child(
                         div()
                             .text_sm()
                             .font_weight(gpui::FontWeight::SEMIBOLD)
-                            .child("Preview"),
+                            .child(crate::i18n::tr(crate::i18n::Key::K035)),
                     )
                     .child(div().flex_1())
                     .children(horizontal.then(|| {
@@ -1939,8 +2065,9 @@ impl Desktop {
                             .flex()
                             .gap_1()
                             .child(button(
+                                palette,
                                 "preview-left",
-                                "Left",
+                                crate::i18n::tr(crate::i18n::Key::K036),
                                 false,
                                 true,
                                 cx.listener(|view, _, _, cx| {
@@ -1948,8 +2075,9 @@ impl Desktop {
                                 }),
                             ))
                             .child(button(
+                                palette,
                                 "preview-right",
-                                "Right",
+                                crate::i18n::tr(crate::i18n::Key::K037),
                                 false,
                                 true,
                                 cx.listener(|view, _, _, cx| {
@@ -1958,14 +2086,20 @@ impl Desktop {
                             ))
                     })),
             )
-            .child(div().p_3().text_xs().text_color(rgb(MUTED)).child(label))
+            .child(
+                div()
+                    .p_3()
+                    .text_xs()
+                    .text_color(rgb(palette.muted))
+                    .child(label),
+            )
             .child(if preview_count == 0 {
                 div()
                     .flex_1()
                     .p_3()
                     .text_xs()
-                    .text_color(rgb(MUTED))
-                    .child("Text and hex previews appear here.")
+                    .text_color(rgb(palette.muted))
+                    .child(crate::i18n::tr(crate::i18n::Key::K038))
                     .into_any_element()
             } else {
                 div()
@@ -1992,7 +2126,7 @@ impl Desktop {
                                             } else {
                                                 "Consolas"
                                             })
-                                            .text_color(rgb(TEXT))
+                                            .text_color(rgb(view.appearance.palette().text))
                                             .child(SharedString::from(
                                                 view.preview_lines[index].clone(),
                                             ))
@@ -2015,125 +2149,6 @@ impl Desktop {
         self.preview_horizontal
             .set_offset(point((current.x + delta).max(-maximum).min(px(0.)), px(0.)));
         cx.notify();
-    }
-
-    fn status(&self) -> impl IntoElement {
-        let (label, color) = if let Some(job) = self.model.job(JobClass::Write) {
-            let p = job.control.progress();
-            let cancel = job.control.is_cancelled();
-            let label = if cancel {
-                "Cancelling… waiting for operation to finish".into()
-            } else {
-                format!(
-                    "{} · {}{}",
-                    if p.phase.is_empty() {
-                        "Working"
-                    } else {
-                        &p.phase
-                    },
-                    format_size(p.completed_bytes),
-                    p.total_bytes
-                        .map(|n| format!(" / {}", format_size(n)))
-                        .unwrap_or_default()
-                )
-            };
-            (label, ACCENT)
-        } else if let Some(notice) = &self.model.notice {
-            match notice {
-                Notice::Error(e) => (e.message.clone(), ERROR),
-                Notice::Cancelled => ("Operation cancelled".into(), MUTED),
-                Notice::Completed(c) => (
-                    format!("Completed · {} entries · {}", c.entries, c.output.display()),
-                    SUCCESS,
-                ),
-            }
-        } else if self.model.is_busy(JobClass::Browse) {
-            ("Reading archive…".into(), ACCENT)
-        } else if let Some(archive) = &self.model.archive {
-            (
-                format!("{} · {} entries", archive.name, archive.entry_count),
-                MUTED,
-            )
-        } else {
-            ("Ready".into(), MUTED)
-        };
-        let progress = self.model.job(JobClass::Write).and_then(|job| {
-            let p = job.control.progress();
-            p.total_bytes.filter(|&total| total > 0).map(|total| {
-                let fraction = (p.completed_bytes as f64 / total as f64).clamp(0.0, 1.0);
-                (fraction as f32, job.control.is_cancelled())
-            })
-        });
-        let mut warnings = match &self.model.notice {
-            Some(Notice::Completed(c)) if !self.model.is_busy(JobClass::Write) => {
-                c.warnings.clone()
-            }
-            _ => Vec::new(),
-        };
-        if self.close_blocked {
-            warnings.insert(
-                0,
-                if self.dialog {
-                    "Close the file dialog before closing Quark.".to_owned()
-                } else {
-                    "An output operation is active. Finish it or use Cancel, then close Quark."
-                        .to_owned()
-                },
-            );
-        }
-        if let Some(archive) = &self.model.archive {
-            if archive.unsupported_entries > 0 {
-                warnings.insert(
-                    0,
-                    format!(
-                        "{} unsupported entries in this archive. Extracting them is not available.",
-                        archive.unsupported_entries,
-                    ),
-                );
-            }
-        }
-        div()
-            .w_full()
-            .min_h(px(34.))
-            .max_h(px(144.))
-            .flex_shrink_0()
-            .id("operation-status")
-            .overflow_y_scroll()
-            .border_t_1()
-            .border_color(rgb(LINE))
-            .bg(rgb(PANEL))
-            .px_3()
-            .py_2()
-            .flex()
-            .flex_col()
-            .child(
-                div()
-                    .min_w_0()
-                    .text_xs()
-                    .text_color(rgb(color))
-                    .child(label),
-            )
-            .children(progress.map(|(fraction, cancelled)| {
-                div()
-                    .mt_1()
-                    .h(px(4.))
-                    .w_full()
-                    .bg(rgb(SURFACE))
-                    .rounded_md()
-                    .overflow_hidden()
-                    .child(div().h_full().w(relative(fraction)).bg(rgb(if cancelled {
-                        WARNING
-                    } else {
-                        ACCENT
-                    })))
-            }))
-            .children(warnings.into_iter().map(|warning| {
-                div()
-                    .min_w_0()
-                    .text_xs()
-                    .text_color(rgb(WARNING))
-                    .child(format!("Warning: {warning}"))
-            }))
     }
 }
 
@@ -2228,31 +2243,109 @@ impl EntityInputHandler for Desktop {
 
 impl Render for Desktop {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let state = self.command_state(self.search_focus.is_focused(window));
+        if self.compact_progress {
+            return self.compact_operation_window(window, cx);
+        }
         let viewport = window.viewport_size();
-        let layout = BrowserLayout::new(
-            viewport.width.into(),
-            viewport.height.into(),
-            self.preview_preference,
+        self.search_visible =
+            studio_shell::StudioLayout::new(f32::from(viewport.width), f32::from(viewport.height))
+                .can_show_search();
+        let state = self.command_state(self.search_focus.is_focused(window));
+        let palette = self.appearance.palette();
+        let width: f32 = viewport.width.into();
+        let height: f32 = viewport.height.into();
+        let next_layout = [width.to_bits(), height.to_bits()];
+        if self.marquee_layout != next_layout {
+            self.cancel_marquee(cx);
+            self.marquee_layout = next_layout;
+        }
+        if self.studio.sheet.is_some() || self.dialog || !window.is_window_active() {
+            self.cancel_marquee(cx);
+        }
+        let chrome = studio_shell::StudioLayout::new(width, height);
+        #[cfg(target_os = "macos")]
+        {
+            use crate::system_appearance::{DisplayPreference, TransparencyPreference};
+            let prefs = self.appearance.preferences();
+            let allow = matches!(prefs.transparency, TransparencyPreference::Standard)
+                && matches!(prefs.contrast, DisplayPreference::Standard);
+            let groups = self.studio_toolbar_groups(chrome);
+            self.native_chrome.borrow_mut().begin(
+                window,
+                allow,
+                &groups,
+                (
+                    chrome.sidebar,
+                    chrome.content,
+                    chrome.chrome,
+                    palette.surface,
+                ),
+            );
+        }
+        if self.studio.last_page != Some(self.studio.page) {
+            if self.studio.last_page.is_some() {
+                self.studio.nav_serial = self.studio.nav_serial.wrapping_add(1);
+            }
+            self.studio.last_page = Some(self.studio.page);
+            self.appearance.refresh(window);
+        }
+        if self.studio.last_sheet != self.studio.sheet {
+            let was_open = self.studio.last_sheet.is_some();
+            if !was_open && self.studio.sheet.is_some() {
+                self.sheet_return_focus = window.focused(cx);
+                window.focus(&self.sheet_focus);
+            } else if was_open && self.studio.sheet.is_none() {
+                if let Some(focus) = self.sheet_return_focus.take() {
+                    window.focus(&focus);
+                } else {
+                    window.focus(&self.browser_focus);
+                }
+            }
+            self.studio.last_sheet = self.studio.sheet;
+            self.studio.sheet_serial = self.studio.sheet_serial.wrapping_add(1);
+            self.appearance.refresh(window);
+        }
+        let body = self.studio_content(chrome, self.browser_focus.is_focused(window), cx);
+        let body = studio_shell::studio_fade(
+            body,
+            "studio-page-transition",
+            self.studio.nav_serial,
+            self.appearance
+                .preferences()
+                .motion
+                .duration(crate::system_appearance::MotionRole::Navigation),
+            0.97,
         );
-        let body = div().flex_1().min_h_0().min_w_0().flex();
-        let body = if matches!(layout.preview, PreviewPlacement::Below { .. }) {
-            body.flex_col()
-        } else {
-            body
-        };
-        let body = body.child(self.file_panel(layout, cx));
-        let body = if layout.preview == PreviewPlacement::Hidden {
-            body
-        } else {
-            body.child(self.preview_panel(layout, cx))
-        };
+        let body = div()
+            .flex_1()
+            .min_h_0()
+            .min_w_0()
+            .bg(rgb(palette.surface))
+            .child(body);
+        let show_footer = !cfg!(target_os = "macos")
+            || self.studio.page == StudioPage::Archive
+            || self.model.is_busy(JobClass::Write)
+            || self.model.notice.is_some()
+            || self.close_blocked;
+        let sheet = self.studio_sheet(chrome, cx).map(|sheet| {
+            studio_shell::studio_fade(
+                sheet,
+                "studio-sheet-transition",
+                self.studio.sheet_serial,
+                self.appearance
+                    .preferences()
+                    .motion
+                    .duration(crate::system_appearance::MotionRole::Sheet),
+                0.96,
+            )
+        });
         div()
             .size_full()
             .flex()
             .flex_col()
-            .bg(rgb(BG))
-            .text_color(rgb(TEXT))
+            .when(!self.native_translucent(), |e| e.bg(rgb(palette.bg)))
+            .text_color(rgb(palette.text))
+            .text_size(px(13.))
             .id("quark-window")
             .track_focus(&self.browser_focus)
             .tab_index(0)
@@ -2346,6 +2439,11 @@ impl Render for Desktop {
                     view.run_command(Command::Cancel, window, cx)
                 }))
             })
+            .when(state.allows(Command::CloseArchive), |el| {
+                el.on_action(cx.listener(|view, _: &CloseArchive, window, cx| {
+                    view.run_command(Command::CloseArchive, window, cx)
+                }))
+            })
             .when(state.allows(Command::Close), |el| {
                 el.on_action(cx.listener(|view, _: &CloseWindow, window, cx| {
                     view.run_command(Command::Close, window, cx)
@@ -2366,33 +2464,43 @@ impl Render for Desktop {
                     view.run_command(Command::Zoom, window, cx)
                 }))
             })
-            .on_drop(cx.listener(|view, paths: &ExternalPaths, _, cx| {
-                if view.command_state(false).accepts_drop(paths.paths().len()) {
-                    view.start(
-                        Request::Open {
-                            path: paths.paths()[0].clone(),
-                        },
-                        cx,
-                    );
-                } else {
-                    view.error(
-                        UiError::new(
-                            ErrorKind::Invalid,
-                            if paths.paths().len() != 1 {
-                                "Drop exactly one archive at a time"
-                            } else {
-                                "Finish the current operation before opening another archive"
-                            },
-                        ),
-                        cx,
-                    );
+            .on_drop(cx.listener(|view, paths: &ExternalPaths, window, cx| {
+                if let Err(error) = crate::validate_input_size_paths(paths.paths()) {
+                    view.error(error, cx);
+                    return;
                 }
+                view.studio_accept_drop(paths.paths().to_vec(), window, cx);
             }))
+            .relative()
             .children(cfg!(target_os = "windows").then(|| self.windows_menu(cx)))
-            .child(self.toolbar(layout, cx))
-            .child(self.nav(window, cx))
-            .child(body)
-            .child(self.status())
+            .child(
+                div()
+                    .flex()
+                    .flex_1()
+                    .min_h_0()
+                    .min_w_0()
+                    .child(self.studio_sidebar(chrome, cx))
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .min_h_0()
+                            .flex()
+                            .flex_col()
+                            .child(self.studio_toolbar(chrome, cx))
+                            .child(body)
+                            .children(show_footer.then(|| self.studio_footer(chrome, window, cx))),
+                    ),
+            )
+            .children(sheet.map(|sheet| {
+                div()
+                    .absolute()
+                    .top(px(0.))
+                    .left(px(0.))
+                    .size_full()
+                    .child(sheet)
+            }))
+            .into_any_element()
     }
 }
 
@@ -2400,15 +2508,16 @@ fn newly_focused_crumb(previous: Option<usize>, current: Option<usize>) -> Optio
     current.filter(|index| Some(*index) != previous)
 }
 
-fn row_cursor_border(active: bool, list_focused: bool) -> u32 {
+fn row_cursor_border(active: bool, list_focused: bool, palette: StudioPalette) -> u32 {
     if active && list_focused {
-        FOCUS_BORDER
+        palette.focus_border
     } else {
-        LINE
+        palette.line
     }
 }
 
 fn button(
+    palette: StudioPalette,
     id: &'static str,
     label: &'static str,
     primary: bool,
@@ -2416,31 +2525,39 @@ fn button(
     handler: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
 ) -> Stateful<Div> {
     let bg = if primary && enabled {
-        ACCENT_BG
+        palette.accent_bg
     } else {
-        SURFACE
+        palette.surface
     };
     div()
         .id(id)
         .focusable()
         .tab_index(0)
         .tab_stop(enabled)
-        .focus(|style| style.border_color(rgb(FOCUS_BORDER)).bg(rgb(FOCUS_BG)))
+        .focus(move |style| {
+            style
+                .border_color(rgb(palette.focus_border))
+                .bg(rgb(palette.focus_bg))
+        })
         .h(px(34.))
         .px_3()
         .rounded_md()
         .bg(rgb(bg))
         .border_1()
-        .border_color(rgb(if primary && enabled { ACCENT } else { LINE }))
+        .border_color(rgb(if primary && enabled {
+            palette.accent
+        } else {
+            palette.control_border
+        }))
         .flex()
         .items_center()
         .justify_center()
         .text_sm()
-        .text_color(rgb(if enabled { TEXT } else { MUTED }))
+        .text_color(rgb(if enabled { palette.text } else { palette.muted }))
         .when(enabled, |style| style.cursor_pointer())
         .hover(move |style| {
             if enabled {
-                style.bg(rgb(0x2d4056))
+                style.bg(rgb(palette.accent_bg))
             } else {
                 style
             }
@@ -2505,22 +2622,6 @@ fn suggested_filename(display_name: &str) -> String {
     }
 }
 
-fn format_size(bytes: u64) -> String {
-    if bytes < 1024 {
-        return format!("{bytes} B");
-    }
-    let mut size = bytes as f64 / 1024.;
-    let mut unit = "KiB";
-    for next in ["MiB", "GiB", "TiB"] {
-        if size < 1024. {
-            break;
-        }
-        size /= 1024.;
-        unit = next;
-    }
-    format!("{size:.1} {unit}")
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -2545,12 +2646,18 @@ mod tests {
 
     #[test]
     fn unchecked_controls_and_focus_markers_have_visible_contrast() {
-        for surface in [BG, PANEL, SURFACE, ACCENT_BG, 0x29313c, FOCUS_BG] {
-            assert!(contrast(FOCUS_BORDER, surface) >= 3.0);
-            assert!(contrast(CONTROL_BORDER, surface) >= 3.0);
+        for palette in [StudioPalette::light(), StudioPalette::dark()] {
+            for surface in [
+                palette.bg,
+                palette.panel,
+                palette.paper,
+                palette.accent_bg,
+                palette.focus_bg,
+            ] {
+                assert!(contrast(palette.focus_border, surface) >= 3.0);
+                assert!(contrast(palette.control_border, surface) >= 3.0);
+            }
         }
-        assert_ne!(FOCUS_BORDER, ACCENT);
-        assert_ne!(FOCUS_BG, ACCENT_BG);
     }
 
     #[test]
@@ -2564,10 +2671,12 @@ mod tests {
 
     #[test]
     fn cursor_marker_depends_on_row_focus_not_selection() {
-        assert_eq!(row_cursor_border(true, true), FOCUS_BORDER);
-        assert_eq!(row_cursor_border(true, false), LINE);
-        assert_eq!(row_cursor_border(false, true), LINE);
-        assert_eq!(row_cursor_border(false, false), LINE);
+        for p in [StudioPalette::light(), StudioPalette::dark()] {
+            assert_eq!(row_cursor_border(true, true, p), p.focus_border);
+            assert_eq!(row_cursor_border(true, false, p), p.line);
+            assert_eq!(row_cursor_border(false, true, p), p.line);
+            assert_eq!(row_cursor_border(false, false, p), p.line);
+        }
     }
     #[test]
     fn menu_actions_match_the_command_model() {
@@ -2612,6 +2721,7 @@ mod tests {
                             && os_action == Some(OsAction::SelectAll)
                     }
                     Command::Cancel => action.as_any().is::<CancelOperation>(),
+                    Command::CloseArchive => action.as_any().is::<CloseArchive>(),
                     Command::Close => action.as_any().is::<CloseWindow>(),
                     Command::Quit => action.as_any().is::<QuitQuark>(),
                     Command::Minimize => action.as_any().is::<MinimizeWindow>(),

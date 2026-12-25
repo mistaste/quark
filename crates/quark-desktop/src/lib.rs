@@ -1,8 +1,8 @@
 //! Production backend for the GPUI interface. All filesystem operations go
 //! through the same application service used by the command-line interface.
 use quark_app::{
-    create_zip, create_zip_mixed, extraction_durability_notice, extraction_supported, Control,
-    ExtractionDurability, MixedInputCompression, Session,
+    create_zip, create_zip_mixed, create_zip_parallel, extraction_durability_notice,
+    extraction_supported, Control, ExtractionDurability, MixedInputCompression, Session,
 };
 use quark_formats::WriteMethod;
 use quark_index::{display_bytes, NodeId, NodeKind, SortOrder};
@@ -13,16 +13,32 @@ use std::{
     time::Duration,
 };
 
+mod additional_dispatch;
+mod image_preview;
 mod search_cache;
-use search_cache::{ActiveState, SearchLane};
+use quark_ui::format_contract::{ArchiveKind, FormatCatalog};
+use search_cache::{ActiveState, RetainedSession, SearchLane};
 
 #[derive(Default)]
 pub struct DesktopBackend {
     active: Mutex<ActiveState>,
     search_lane: SearchLane,
+    open_lane: SearchLane,
+    image_lane: SearchLane,
 }
 fn invalid(message: impl Into<String>) -> UiError {
     UiError::new(ErrorKind::Invalid, message)
+}
+/// Match the exact lexical shape used by the app before any publication.
+/// The output is compared to the admitted request later; don't publish to a
+/// different normalized path and then report a false protocol failure.
+fn additional_destination_shape(path: &std::path::Path) -> Result<(), UiError> {
+    if !path.is_absolute() || std::path::absolute(path).map_err(ioerr)? != path {
+        return Err(invalid(
+            "Choose an absolute destination without path normalization",
+        ));
+    }
+    Ok(())
 }
 fn internal(message: impl Into<String>) -> UiError {
     UiError::new(ErrorKind::Internal, message)
@@ -34,7 +50,8 @@ fn app_error(e: quark_app::AppError, control: &OperationControl) -> UiError {
     if control.is_cancelled() {
         UiError::new(ErrorKind::Cancelled, "Operation cancelled")
     } else {
-        ioerr(e)
+        let source_changed = e.source_failure().is_some();
+        ioerr(e).with_source_change(source_changed)
     }
 }
 struct Stop<'a>(&'a (Mutex<bool>, Condvar));
@@ -45,6 +62,25 @@ impl Drop for Stop<'_> {
         cv.notify_all();
     }
 }
+fn observed_progress(control: &Control, phase: &str, total: Option<u64>) -> Progress {
+    let detail = control.progress_detail().unwrap_or_default();
+    Progress {
+        phase: phase.into(),
+        completed_bytes: control.bytes(),
+        total_bytes: total.or(detail.total_bytes),
+        files_processed: detail.files_processed,
+        files_total: detail.files_total,
+        active_members: detail
+            .active
+            .into_iter()
+            .map(|member| quark_ui::MemberProgress {
+                name: member.name,
+                completed_bytes: member.completed_bytes,
+                total_bytes: member.total_bytes,
+            })
+            .collect(),
+    }
+}
 fn with_control<T>(
     operation: &OperationControl,
     phase: &str,
@@ -52,12 +88,8 @@ fn with_control<T>(
     action: impl FnOnce(&Control) -> quark_app::Result<T>,
 ) -> Result<T, UiError> {
     operation.check()?;
-    let app_control = Control::from_cancel_flag(operation.cancel_flag());
-    operation.report(Progress {
-        phase: phase.into(),
-        completed_bytes: 0,
-        total_bytes: total,
-    });
+    let app_control = Control::from_pause_flags(operation.cancel_flag(), operation.pause_signal());
+    operation.report(observed_progress(&app_control, phase, total));
     let stopped = (Mutex::new(false), Condvar::new());
     let result = std::thread::scope(|scope| {
         let app_control = &app_control;
@@ -66,11 +98,7 @@ fn with_control<T>(
             let (done, cv) = stopped;
             let mut guard = done.lock().unwrap_or_else(|e| e.into_inner());
             while !*guard {
-                operation.report(Progress {
-                    phase: phase.into(),
-                    completed_bytes: app_control.bytes(),
-                    total_bytes: total,
-                });
+                operation.report(observed_progress(app_control, phase, total));
                 let (next, _) = cv
                     .wait_timeout(guard, Duration::from_millis(25))
                     .unwrap_or_else(|e| e.into_inner());
@@ -82,11 +110,7 @@ fn with_control<T>(
         drop(guard);
         result
     });
-    operation.report(Progress {
-        phase: phase.into(),
-        completed_bytes: app_control.bytes(),
-        total_bytes: total,
-    });
+    operation.report(observed_progress(&app_control, phase, total));
     // A successful publication is reported even if cancellation arrived afterward.
     result.map_err(|e| app_error(e, operation))
 }
@@ -344,6 +368,36 @@ impl DesktopBackend {
         active.begin_open()
     }
 
+    fn get_session(&self, id: SessionId) -> Result<(RetainedSession, u64), UiError> {
+        let state = self
+            .active
+            .lock()
+            .map_err(|_| internal("Session state unavailable"))?;
+        Ok((state.get_any(id)?, state.generation()))
+    }
+    fn check_additional_current(
+        &self,
+        id: SessionId,
+        generation: u64,
+        session: &Arc<quark_app::format_session::FormatSession>,
+        control: &OperationControl,
+    ) -> Result<(), UiError> {
+        control.check()?;
+        if self
+            .active
+            .lock()
+            .map_err(|_| internal("Session state unavailable"))?
+            .additional_current(id, generation, session)
+        {
+            Ok(())
+        } else {
+            Err(UiError::new(
+                ErrorKind::Cancelled,
+                "Archive session changed",
+            ))
+        }
+    }
+
     fn get(&self, id: SessionId) -> Result<Arc<Session>, UiError> {
         self.active
             .lock()
@@ -352,12 +406,75 @@ impl DesktopBackend {
     }
 }
 impl Backend for DesktopBackend {
+    fn format_catalog(&self) -> FormatCatalog {
+        FormatCatalog {
+            additional_enabled: true,
+            zstd_enabled: additional_dispatch::additional_available(ArchiveKind::Zstd)
+                && additional_dispatch::additional_available(ArchiveKind::TarZstd),
+            rar5_read_enabled: cfg!(feature = "experimental-rar5-read")
+                && additional_dispatch::additional_available(ArchiveKind::Rar5),
+            rar5_store_enabled: cfg!(feature = "experimental-rar5-store")
+                && quark_app::format_session::AdditionalCreate::Rar5Store.available(),
+            rar5_compressed_enabled: cfg!(feature = "experimental-rar5-compressed")
+                && additional_dispatch::additional_available(ArchiveKind::Rar5)
+                && quark_app::format_session::AdditionalCreate::Rar5Store.available()
+                && quark_app::format_session::AdditionalCreate::Rar5Compressed.available(),
+        }
+    }
+
+    fn inspect_selected_inputs(
+        &self,
+        paths: &[std::path::PathBuf],
+        control: &OperationControl,
+    ) -> Result<Vec<SelectedInputSize>, UiError> {
+        control.check()?;
+        validate_input_size_paths(paths)?;
+        let app_control = Control::from_cancel_flag(control.cancel_flag());
+        let mut result = Vec::with_capacity(paths.len());
+        for path in paths {
+            control.check()?;
+            let bytes = quark_app::selected_regular_file_size(path, &app_control)
+                .map_err(|error| app_error(error, control))?;
+            result.push(SelectedInputSize {
+                path: path.clone(),
+                bytes,
+            });
+        }
+        control.check()?;
+        Ok(result)
+    }
+
     fn execute(&self, request: Request, control: &OperationControl) -> Result<Response, UiError> {
         control.check()?;
         match request {
             Request::Open { path } => {
+                let kind = self.format_catalog().open_kind(&path).ok_or_else(|| {
+                    UiError::new(
+                        ErrorKind::Unsupported,
+                        "The requested archive format is unavailable",
+                    )
+                })?;
                 let id = self.begin_open(control)?;
+                let _permit = self.open_lane.acquire(control)?;
                 control.check()?;
+                if kind != ArchiveKind::Zip {
+                    let remaining = self
+                        .active
+                        .lock()
+                        .map_err(|_| internal("Session state unavailable"))?
+                        .remaining_for_open(id)?;
+                    let s = additional_dispatch::open_additional(&path, kind, remaining, control)?;
+                    let result = additional_dispatch::additional_opened(&s, id, control)?;
+                    let check = Control::from_cancel_flag(control.cancel_flag());
+                    s.check_source(&check).map_err(|e| app_error(e, control))?;
+                    let mut state = self
+                        .active
+                        .lock()
+                        .map_err(|_| internal("Session state unavailable"))?;
+                    control.check()?;
+                    state.finish_open_any(id, RetainedSession::Additional(s), 0, 0)?;
+                    return Ok(result);
+                }
                 let s = Arc::new(with_control(control, "Opening archive", None, |c| {
                     Session::open(&path, c)
                 })?);
@@ -381,18 +498,82 @@ impl Backend for DesktopBackend {
                 let result = Response::Opened(OpenedArchive {
                     session: id,
                     name,
+                    size: Some(s.stored_size()),
                     root,
                     entry_count: s.entries().len(),
                     unsupported_entries,
                     page,
                 });
+                let check = Control::from_cancel_flag(control.cancel_flag());
+                s.check_source(&check).map_err(|e| app_error(e, control))?;
                 let mut state = self
                     .active
                     .lock()
                     .map_err(|_| internal("Session state unavailable"))?;
                 control.check()?;
-                state.finish_open(id, s, max_path)?;
+                state.finish_open(id, s, max_path, unsupported_entries)?;
                 Ok(result)
+            }
+            Request::Activate { session: id } => {
+                let (token, s, unsupported_entries) = {
+                    let mut state = self
+                        .active
+                        .lock()
+                        .map_err(|_| internal("Session state unavailable"))?;
+                    control.check()?;
+                    state.begin_activate(id)?
+                };
+                let s = match s {
+                    RetainedSession::Zip(s) => s,
+                    RetainedSession::Additional(s) => {
+                        let result = additional_dispatch::additional_opened(&s, id, control)?;
+                        let check = Control::from_cancel_flag(control.cancel_flag());
+                        s.check_source(&check).map_err(|e| app_error(e, control))?;
+                        let mut state = self
+                            .active
+                            .lock()
+                            .map_err(|_| internal("Session state unavailable"))?;
+                        control.check()?;
+                        state.finish_activate(token, id, RetainedSession::Additional(s))?;
+                        return Ok(result);
+                    }
+                };
+                let check = Control::from_cancel_flag(control.cancel_flag());
+                s.check_source(&check).map_err(|e| app_error(e, control))?;
+                let root = s.index().root().0.into();
+                let page = folder_page(&s, id, root, 0, PAGE_LIMIT, control)?;
+                s.check_source(&check).map_err(|e| app_error(e, control))?;
+                let name = s
+                    .source()
+                    .file_name()
+                    .map(|name| name.to_string_lossy().into_owned())
+                    .unwrap_or_else(|| "Archive".into());
+                let entry_count = s.entries().len();
+                let size = Some(s.stored_size());
+                let mut state = self
+                    .active
+                    .lock()
+                    .map_err(|_| internal("Session state unavailable"))?;
+                control.check()?;
+                state.finish_activate(token, id, RetainedSession::Zip(s))?;
+                Ok(Response::Opened(OpenedArchive {
+                    session: id,
+                    name,
+                    size,
+                    entry_count,
+                    unsupported_entries,
+                    root,
+                    page,
+                }))
+            }
+            Request::Close { session } => {
+                let mut state = self
+                    .active
+                    .lock()
+                    .map_err(|_| internal("Session state unavailable"))?;
+                control.check()?;
+                state.close(session)?;
+                Ok(Response::Closed { session })
             }
             Request::Browse {
                 session,
@@ -400,34 +581,51 @@ impl Backend for DesktopBackend {
                 offset,
                 limit,
             } => {
-                let s = {
+                let (s, generation) = {
                     let mut state = self
                         .active
                         .lock()
                         .map_err(|_| internal("Session state unavailable"))?;
-                    let s = state.get(session)?;
+                    let s = state.get_any(session)?;
                     control.check()?;
                     state.invalidate_search()?;
-                    s
+                    (s, state.generation())
                 };
-                Ok(Response::Page(folder_page(
-                    &s, session, folder, offset, limit, control,
-                )?))
+                match s {
+                    RetainedSession::Zip(s) => Ok(Response::Page(folder_page(
+                        &s, session, folder, offset, limit, control,
+                    )?)),
+                    RetainedSession::Additional(s) => {
+                        let result = additional_dispatch::additional_folder(
+                            &s, session, folder, offset, limit, control,
+                        )?;
+                        self.check_additional_current(session, generation, &s, control)?;
+                        Ok(result)
+                    }
+                }
             }
             Request::Search {
                 session,
                 query,
                 offset,
                 limit,
-            } => self
-                .search_cached(session, query, offset, limit, control)
-                .map(Response::Page),
+            } => self.search_session(session, query, offset, limit, control),
             Request::Preview {
                 session,
                 entry: id,
                 limit,
             } => {
-                let s = self.get(session)?;
+                let (handle, generation) = self.get_session(session)?;
+                let s = match handle {
+                    RetainedSession::Zip(s) => s,
+                    RetainedSession::Additional(s) => {
+                        let result = additional_dispatch::additional_preview(
+                            &s, session, id, limit, control,
+                        )?;
+                        self.check_additional_current(session, generation, &s, control)?;
+                        return Ok(result);
+                    }
+                };
                 let e = entry(&s, id)?;
                 let p = with_control(control, "Reading preview", None, |c| {
                     s.preview(id, limit.min(PREVIEW_LIMIT), c)
@@ -441,13 +639,92 @@ impl Backend for DesktopBackend {
                     crc_verified: p.verified,
                 }))
             }
+            Request::ImagePreview { session, entry: id } => {
+                let _permit = self.image_lane.acquire(control)?;
+                let s = self.get(session)?;
+                let e = entry(&s, id)?;
+                if !image_preview::supported_name(&e.raw_name) {
+                    return Err(UiError::new(
+                        ErrorKind::Unsupported,
+                        "Only static PNG and JPEG image previews are supported",
+                    ));
+                }
+                if e.uncompressed_size == 0
+                    || e.uncompressed_size > IMAGE_INPUT_LIMIT as u64
+                    || e.compressed_size > IMAGE_INPUT_LIMIT as u64
+                {
+                    return Err(UiError::new(
+                        ErrorKind::Unsupported,
+                        "Complete image exceeds the preview byte budget",
+                    ));
+                }
+                let data =
+                    with_control(control, "Verifying image", Some(e.uncompressed_size), |c| {
+                        s.verified_preview_bytes(id, IMAGE_INPUT_LIMIT, c)
+                    })?;
+                control.check()?;
+                let image = image_preview::decode(session, id, &e.raw_name, &data, control)?;
+                let check = Control::from_cancel_flag(control.cancel_flag());
+                s.check_source(&check).map_err(|e| app_error(e, control))?;
+                control.check()?;
+                Ok(Response::ImagePreview(image))
+            }
+            Request::Verify { session, selection } => {
+                let (handle, generation) = self.get_session(session)?;
+                let s = match handle {
+                    RetainedSession::Zip(s) => s,
+                    RetainedSession::Additional(s) => {
+                        self.check_additional_current(session, generation, &s, control)?;
+                        let result = additional_dispatch::additional_verify(
+                            &s, session, selection, control,
+                        )?;
+                        self.check_additional_current(session, generation, &s, control)?;
+                        return Ok(result);
+                    }
+                };
+                let selected = resolve_selection(&s, selection, control)?;
+                let ids = selected.as_deref();
+                let total = match ids {
+                    None => s
+                        .entries()
+                        .iter()
+                        .try_fold(0u64, |a, e| a.checked_add(e.uncompressed_size)),
+                    Some(ids) => ids.iter().try_fold(0u64, |a, &id| {
+                        a.checked_add(entry(&s, id).ok()?.uncompressed_size)
+                    }),
+                };
+                let (files, bytes) = with_control(control, "Verifying archive", total, |c| {
+                    let files = s.verify(ids, c)?;
+                    Ok((files, c.bytes()))
+                })?;
+                Ok(Response::Verified(Verification {
+                    session,
+                    files,
+                    bytes,
+                }))
+            }
             Request::Extract {
                 session,
                 selection,
                 destination,
                 preset,
             } => {
-                let s = self.get(session)?;
+                let (handle, generation) = self.get_session(session)?;
+                let s = match handle {
+                    RetainedSession::Zip(s) => s,
+                    RetainedSession::Additional(s) => {
+                        self.check_additional_current(session, generation, &s, control)?;
+                        additional_destination_shape(&destination)?;
+                        return additional_dispatch::additional_extract(
+                            &s,
+                            session,
+                            selection,
+                            &destination,
+                            preset,
+                            control,
+                        );
+                    }
+                };
                 let selected = resolve_selection(&s, selection, control)?;
                 let ids = selected.as_deref();
                 let total = match ids {
@@ -478,7 +755,17 @@ impl Backend for DesktopBackend {
                 entry: id,
                 output,
             } => {
-                let s = self.get(session)?;
+                let (handle, generation) = self.get_session(session)?;
+                let s = match handle {
+                    RetainedSession::Zip(s) => s,
+                    RetainedSession::Additional(s) => {
+                        self.check_additional_current(session, generation, &s, control)?;
+                        additional_destination_shape(&output)?;
+                        return additional_dispatch::additional_extract_file(
+                            &s, session, id, &output, control,
+                        );
+                    }
+                };
                 let total = entry(&s, id)?.uncompressed_size;
                 let result = with_control(control, "Extracting file", Some(total), |c| {
                     s.extract_file(id, &output, c)
@@ -489,6 +776,13 @@ impl Backend for DesktopBackend {
                     bytes: result.bytes,
                     warnings: result.cleanup_warning.into_iter().collect(),
                 }))
+            }
+            Request::CreateAdditional { intent } => {
+                if !intent.valid_for(self.format_catalog()) {
+                    return Err(invalid("Invalid additional-format creation request"));
+                }
+                additional_destination_shape(&intent.output)?;
+                additional_dispatch::additional_create(intent, control)
             }
             Request::CreateMixed {
                 balanced,
@@ -520,7 +814,20 @@ impl Backend for DesktopBackend {
                 output,
                 preset,
             } => {
+                if preset == CreatePreset::Parallel {
+                    let result =
+                        with_control(control, "Creating archive in parallel", None, |c| {
+                            create_zip_parallel(&inputs, &output, c)
+                        })?;
+                    return Ok(Response::Completed(Completed {
+                        output: result.destination,
+                        entries: result.entries,
+                        bytes: result.source_bytes,
+                        warnings: result.cleanup_warning.into_iter().collect(),
+                    }));
+                }
                 let method = match preset {
+                    CreatePreset::Parallel => unreachable!("parallel dispatched separately"),
                     CreatePreset::Standard => WriteMethod::Deflate,
                     CreatePreset::Fast => WriteMethod::DeflateFast,
                     CreatePreset::ExperimentalFast => WriteMethod::DeflateFastExperimental,

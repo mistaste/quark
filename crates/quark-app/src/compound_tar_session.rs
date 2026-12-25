@@ -57,8 +57,7 @@ fn select<'a>(
 impl CompoundTarSession {
     pub fn open(path: &Path, format: CompoundFormat, control: &Control) -> Result<Self> {
         control.check()?;
-        let archive =
-            CompoundTarArchive::open(path, format, &|| !control.cancelled()).map_err(err)?;
+        let archive = CompoundTarArchive::open(path, format, &|| control.ready()).map_err(err)?;
         let index = archive
             .with_entries(|entries| {
                 let build = || -> Result<Index> {
@@ -89,6 +88,32 @@ impl CompoundTarSession {
     pub fn integrity(&self) -> Result<CompoundIntegrity> {
         self.archive.integrity().map_err(err)
     }
+    pub(super) fn source(&self) -> &Path {
+        self.archive.source_path()
+    }
+    pub(super) fn source_size(&self) -> u64 {
+        self.archive.source_size()
+    }
+    pub(super) fn check_source(&self, control: &Control) -> Result<()> {
+        control.check()?;
+        self.archive.ensure_source_unchanged().map_err(err)?;
+        control.check()
+    }
+    pub(super) fn retained_heap_bytes(&self) -> usize {
+        self.archive
+            .retained_heap_bytes()
+            .saturating_add(self.index.retained_bytes())
+    }
+    pub(super) fn with_browser<T>(
+        &self,
+        visit: impl FnOnce(&[TarEntry], &Index, CompoundIntegrity) -> Result<T>,
+    ) -> Result<T> {
+        self.archive
+            .with_entries_and_integrity(|entries, integrity| {
+                visit(entries, &self.index, integrity).map_err(io::Error::other)
+            })
+            .map_err(err)
+    }
 
     /// Metadata is used only within the freshness-checked callback.
     pub fn with_entries<T>(&self, visit: impl FnOnce(&[TarEntry]) -> Result<T>) -> Result<T> {
@@ -107,7 +132,7 @@ impl CompoundTarSession {
     pub fn preview(&self, id: u64, max: usize, control: &Control) -> Result<Vec<u8>> {
         control.check()?;
         self.archive
-            .preview_entry(EntryId(id), max, &|_| !control.cancelled())
+            .preview_entry(EntryId(id), max, &|_| control.ready())
             .map_err(err)
     }
 
@@ -117,19 +142,37 @@ impl CompoundTarSession {
     pub fn verify_structure(&self, ids: Option<&[u64]>, control: &Control) -> Result<usize> {
         self.with_entries(|entries| {
             let mut files = 0;
-            for entry in select(entries, ids, control)? {
+            let selected = select(entries, ids, control)?;
+            if control.observer.is_some() {
+                control.note_plan(
+                    selected
+                        .iter()
+                        .filter(|e| e.kind == EntryType::Regular)
+                        .count(),
+                    selected
+                        .iter()
+                        .try_fold(0u64, |sum, e| sum.checked_add(e.size)),
+                );
+            }
+            for entry in selected {
                 control.check()?;
+                let member = (entry.kind == EntryType::Regular)
+                    .then(|| control.begin_member(&entry.raw_name, Some(entry.size)));
                 let mut sink = io::sink();
                 let mut counted = CountWriter {
                     sink: &mut sink,
                     control,
+                    member: member.as_ref(),
                 };
                 let actual = self
                     .archive
-                    .copy_entry(entry.id, &mut counted, &|_| !control.cancelled())
+                    .copy_entry(entry.id, &mut counted, &|_| control.ready())
                     .map_err(err)?;
                 if actual != entry.size {
                     return Err(err("Compound TAR member size changed"));
+                }
+                if let Some(member) = member {
+                    member.finish();
                 }
                 files += usize::from(entry.kind == EntryType::Regular);
             }
@@ -159,6 +202,7 @@ impl CompoundTarSession {
             quark_core::plan(&inputs, Limits::default()).map_err(err)
         })?;
         self.archive.ensure_source_unchanged().map_err(err)?;
+        control.note_extraction_plan(&plan);
         quark_core::execute_with_origin_guard_mode(
             &plan,
             &std::path::absolute(destination).map_err(err)?,
@@ -173,10 +217,20 @@ impl CompoundTarSession {
                     .map_err(|e| e.to_string())
             },
             |id, out, gate| {
-                let mut counted = CountWriter { sink: out, control };
-                self.archive
-                    .copy_entry(EntryId(id), &mut counted, gate)
-                    .map_err(|e| e.to_string())
+                let member = control.begin_planned_member(&plan, id);
+                let mut counted = CountWriter {
+                    sink: out,
+                    control,
+                    member: Some(&member),
+                };
+                let actual = self
+                    .archive
+                    .copy_entry(EntryId(id), &mut counted, &|next| {
+                        control.provider_ready(|| gate(next))
+                    })
+                    .map_err(|e| e.to_string())?;
+                member.finish();
+                Ok(actual)
             },
         )
         .map_err(err)
@@ -238,7 +292,7 @@ pub fn create_compound_tar(
     }
     let publication = quark_core::publish_new_file(&output, control.cancellation(), |file| {
         let write = || -> Result<()> {
-            let alive = || !control.cancelled();
+            let alive = || control.ready();
             let outer =
                 CompoundTarWriter::new(BufWriter::with_capacity(128 * 1024, file), format, &alive)
                     .map_err(err)?;

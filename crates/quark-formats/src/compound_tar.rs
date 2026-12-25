@@ -189,6 +189,26 @@ impl CompoundTarArchive {
     pub fn source_path(&self) -> &Path {
         self.source.path()
     }
+    pub fn source_size(&self) -> u64 {
+        self.source.compressed_len()
+    }
+    /// Counts the full retained decoded buffer and parsed entry capacity.
+    pub fn retained_heap_bytes(&self) -> usize {
+        self.source
+            .retained_heap_bytes()
+            .saturating_add(self.inner.retained_heap_bytes())
+    }
+    /// Immediate guarded view; includes actual outer integrity, never an
+    /// independent per-file checksum. Freshness checked on both exit paths.
+    pub fn with_entries_and_integrity<T>(
+        &self,
+        visit: impl FnOnce(&[TarEntry], CompoundIntegrity) -> io::Result<T>,
+    ) -> Result<T, FormatError> {
+        self.ensure_source_unchanged()?;
+        let result = visit(self.inner.entries(), self.integrity);
+        self.ensure_source_unchanged()?;
+        result.map_err(FormatError::Io)
+    }
     pub fn ensure_source_unchanged(&self) -> Result<(), FormatError> {
         self.source.ensure_source_unchanged()
     }

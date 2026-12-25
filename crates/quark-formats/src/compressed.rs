@@ -91,6 +91,10 @@ impl CompressedSource {
     pub fn compressed_len(&self) -> u64 {
         self.stamp.len
     }
+    /// No decoded payload is retained by the single-stream source.
+    pub fn retained_heap_bytes(&self) -> usize {
+        self.path.capacity()
+    }
     pub fn ensure_source_unchanged(&self) -> Result<(), FormatError> {
         let held = self
             .handle

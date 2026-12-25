@@ -17,14 +17,16 @@ fn eligible(s: &Source) -> bool {
 
 fn prepare(s: &Source, control: &Control, encoder: &mut SmallEntryPreparer) -> Result<Prepared> {
     control.check()?;
+    let member = control.begin_member(s.name.as_bytes(), Some(s.meta.len()));
     let mut file = open_regular(s)?;
     let mut bounded = BoundedReader {
         source: &mut file,
         control,
         remaining: s.meta.len(),
+        member: Some(&member),
     };
     let encoded = encoder
-        .prepare(&mut bounded, s.meta.len(), &|_| !control.cancelled())
+        .prepare(&mut bounded, s.meta.len(), &|_| control.ready())
         .map_err(err)?;
     if bounded.remaining != 0 {
         return Err(err("Input size changed"));
@@ -49,18 +51,20 @@ fn write_serial<W: Write>(
         }
         writer.add_directory(&s.name).map_err(err)?;
     } else {
+        let member = control.begin_member(s.name.as_bytes(), Some(s.meta.len()));
         let mut file = open_regular(s)?;
         let mut bounded = BoundedReader {
             source: &mut file,
             control,
             remaining: s.meta.len(),
+            member: Some(&member),
         };
         let n = writer
             .add_entry(
                 &s.name,
                 WriteMethod::Deflate.for_source_size(s.meta.len()),
                 &mut bounded,
-                &|_| !control.cancelled(),
+                &|_| control.ready(),
             )
             .map_err(err)?;
         if bounded.remaining != 0 || n != s.meta.len() {
@@ -69,6 +73,7 @@ fn write_serial<W: Write>(
         if !same_file(&s.meta, &file.metadata().map_err(err)?) {
             return Err(err("Input changed during compression"));
         }
+        member.finish();
     }
     Ok(())
 }
@@ -156,9 +161,7 @@ fn write_parallel<W: Write>(
                             return Err(err("Input changed before archive write"));
                         }
                         let n = writer
-                            .add_prepared_small(&s.name, prepared.encoded, &|_| {
-                                !control.cancelled()
-                            })
+                            .add_prepared_small(&s.name, prepared.encoded, &|_| control.ready())
                             .map_err(err)?;
                         if n != s.meta.len() {
                             return Err(err("Input size changed"));
@@ -167,6 +170,7 @@ fn write_parallel<W: Write>(
                         if !same_file(&s.meta, &prepared.file.metadata().map_err(err)?) {
                             return Err(err("Input changed during archive write"));
                         }
+                        control.processed_file();
                     }
                     if dispatched != n {
                         return Err(err("Parallel worker stopped"));
@@ -176,6 +180,9 @@ fn write_parallel<W: Write>(
                 Ok(())
             })()
         };
+        if result.is_err() {
+            control.stop_paused_siblings();
+        }
         drop(tasks);
         drop(output);
         let mut panic = false;
@@ -221,6 +228,12 @@ fn create_zip_parallel_with(
         .filter(|s| s.meta.is_file())
         .map(|s| s.meta.len())
         .sum();
+    if control.observer.is_some() {
+        control.note_plan(
+            sources.iter().filter(|s| s.meta.is_file()).count(),
+            Some(source_bytes),
+        );
+    }
     let publication = quark_core::publish_new_file(&output, control.cancellation(), |file| {
         let write = || -> Result<()> {
             let mut writer = ArchiveWriter::new(BufWriter::with_capacity(128 * 1024, file));
@@ -341,6 +354,60 @@ mod tests {
         assert!(!target.exists());
         assert_eq!(fs::read_dir(t.path()).unwrap().count(), 1);
     }
+    #[test]
+    fn ordered_parallel_error_releases_paused_sibling_without_user_cancel() {
+        let t = tempfile::tempdir().unwrap();
+        let input = fixture(t.path());
+        let target = t.path().join("paused-first-failure.zip");
+        let pause = Arc::new((
+            AtomicBool::new(false),
+            Mutex::new(()),
+            std::sync::Condvar::new(),
+        ));
+        let control = Control::from_pause_flags(Arc::new(AtomicBool::new(false)), pause.clone());
+        let rendezvous = Barrier::new(2);
+        let sibling_released = AtomicBool::new(false);
+        let work = |s: &Source, c: &Control, e: &mut SmallEntryPreparer| {
+            if s.name.ends_with("00.bin") {
+                {
+                    let _guard = pause.1.lock().unwrap();
+                    pause.0.store(true, Ordering::Release);
+                }
+                rendezvous.wait();
+                Err(err("first paused ordinal"))
+            } else if s.name.ends_with("01.bin") {
+                rendezvous.wait();
+                let reached = c.ready();
+                sibling_released.store(!reached, Ordering::Release);
+                Err(err("later sibling"))
+            } else {
+                prepare(s, c, e)
+            }
+        };
+        // A bounded watchdog prevents a regression from hanging the suite.
+        // The normal path returns before it expires and never cancels.
+        let (done, finished) = std::sync::mpsc::channel();
+        thread::scope(|scope| {
+            let watch = &control;
+            scope.spawn(move || {
+                if finished.recv_timeout(Duration::from_secs(3)).is_err() {
+                    watch.cancel();
+                }
+            });
+            let error =
+                create_zip_parallel_with(&[input], &target, &control, 2, &work).unwrap_err();
+            done.send(()).unwrap();
+            assert!(
+                error.to_string().contains("first paused ordinal"),
+                "{error}"
+            );
+        });
+        assert!(!control.cancelled());
+        assert!(sibling_released.load(Ordering::Acquire));
+        assert!(!target.exists());
+        assert_eq!(fs::read_dir(t.path()).unwrap().count(), 1);
+    }
+
     #[test]
     fn cancellation_after_worker_preparation_cannot_publish() {
         let t = tempfile::tempdir().unwrap();

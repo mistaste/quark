@@ -8,6 +8,9 @@ license.workspace = true
 
 [features]
 zstd-streams = ["quark-formats/zstd-streams"]
+experimental-rar5-read = ["quark-formats/experimental-rar5"]
+experimental-rar5-store = ["experimental-rar5-read"]
+experimental-rar5-compressed = ["experimental-rar5-store", "quark-formats/experimental-rar5-compressed"]
 
 [dependencies]
 quark-formats = { path = "../quark-formats" }

@@ -33,7 +33,7 @@ impl TarSession {
     pub fn open(path: &Path, control: &Control) -> Result<Self> {
         control.check()?;
         let source = std::path::absolute(path).map_err(err)?;
-        let archive = TarArchive::open(&source, &|_| !control.cancelled()).map_err(err)?;
+        let archive = TarArchive::open(&source, &|_| control.ready()).map_err(err)?;
         let mut builder =
             IndexBuilder::new_sequential_entry_ids(quark_index::Limits::default()).map_err(err)?;
         for e in archive.entries() {
@@ -55,6 +55,23 @@ impl TarSession {
     }
     pub fn index(&self) -> &Index {
         &self.index
+    }
+    pub(super) fn source(&self) -> &Path {
+        &self.source
+    }
+    pub(super) fn source_size(&self) -> u64 {
+        self.archive.source_size()
+    }
+    pub(super) fn check_source(&self, control: &Control) -> Result<()> {
+        control.check()?;
+        self.archive.ensure_source_unchanged().map_err(err)?;
+        control.check()
+    }
+    pub(super) fn retained_heap_bytes(&self) -> usize {
+        self.source
+            .capacity()
+            .saturating_add(self.archive.retained_heap_bytes())
+            .saturating_add(self.index.retained_bytes())
     }
     pub fn integrity(&self) -> Integrity {
         Integrity::StructureOnly
@@ -81,27 +98,45 @@ impl TarSession {
     }
     pub fn preview(&self, id: u64, max: usize, control: &Control) -> Result<Vec<u8>> {
         self.archive
-            .preview_entry(EntryId(id), max, &|_| !control.cancelled())
+            .preview_entry(EntryId(id), max, &|_| control.ready())
             .map_err(err)
     }
     /// Read every selected byte with source revalidation. TAR has no file-data
     /// checksum, so this is structural verification and never reports CRC success.
     pub fn verify_structure(&self, ids: Option<&[u64]>, control: &Control) -> Result<usize> {
         let mut files = 0;
-        for e in self.select(ids)? {
+        let selected = self.select(ids)?;
+        if control.observer.is_some() {
+            control.note_plan(
+                selected
+                    .iter()
+                    .filter(|e| e.kind == EntryType::Regular)
+                    .count(),
+                selected
+                    .iter()
+                    .try_fold(0u64, |sum, e| sum.checked_add(e.size)),
+            );
+        }
+        for e in selected {
             control.check()?;
+            let member = (e.kind == EntryType::Regular)
+                .then(|| control.begin_member(&e.raw_name, Some(e.size)));
             let mut sink = io::sink();
             let mut counted = CountWriter {
                 sink: &mut sink,
                 control,
+                member: member.as_ref(),
             };
             if self
                 .archive
-                .copy_entry(e.id, &mut counted, &|_| !control.cancelled())
+                .copy_entry(e.id, &mut counted, &|_| control.ready())
                 .map_err(err)?
                 != e.size
             {
                 return Err(err("TAR entry size changed"));
+            }
+            if let Some(member) = member {
+                member.finish();
             }
             files += usize::from(e.kind == EntryType::Regular);
         }
@@ -126,6 +161,7 @@ impl TarSession {
             });
         }
         let plan = quark_core::plan(&inputs, Limits::default()).map_err(err)?;
+        control.note_extraction_plan(&plan);
         self.archive.ensure_source_unchanged().map_err(err)?;
         quark_core::execute_with_origin_guard_mode(
             &plan,
@@ -139,10 +175,20 @@ impl TarSession {
                     .map_err(|e| e.to_string())
             },
             |id, out, gate| {
-                let mut counted = CountWriter { sink: out, control };
-                self.archive
-                    .copy_entry(EntryId(id), &mut counted, gate)
-                    .map_err(|e| e.to_string())
+                let member = control.begin_planned_member(&plan, id);
+                let mut counted = CountWriter {
+                    sink: out,
+                    control,
+                    member: Some(&member),
+                };
+                let actual = self
+                    .archive
+                    .copy_entry(EntryId(id), &mut counted, &|next| {
+                        control.provider_ready(|| gate(next))
+                    })
+                    .map_err(|e| e.to_string())?;
+                member.finish();
+                Ok(actual)
             },
         )
         .map_err(err)
@@ -212,6 +258,15 @@ pub(super) fn write_tar_sources<W: Write>(
     sources: &[Source],
     control: &Control,
 ) -> Result<W> {
+    if control.observer.is_some() {
+        control.note_plan(
+            sources.iter().filter(|s| s.meta.is_file()).count(),
+            sources
+                .iter()
+                .filter(|s| s.meta.is_file())
+                .try_fold(0u64, |sum, s| sum.checked_add(s.meta.len())),
+        );
+    }
     for s in sources {
         control.check()?;
         if s.meta.is_dir() {
@@ -222,15 +277,17 @@ pub(super) fn write_tar_sources<W: Write>(
             }
             writer
                 .add(&s.name, EntryType::Directory, 0, &mut io::empty(), &|_| {
-                    !control.cancelled()
+                    control.ready()
                 })
                 .map_err(err)?;
         } else {
+            let member = control.begin_member(s.name.as_bytes(), Some(s.meta.len()));
             let mut file = open_regular(s)?;
             let mut bounded = BoundedReader {
                 source: &mut file,
                 control,
                 remaining: s.meta.len(),
+                member: Some(&member),
             };
             writer
                 .add(
@@ -238,12 +295,13 @@ pub(super) fn write_tar_sources<W: Write>(
                     EntryType::Regular,
                     s.meta.len(),
                     &mut bounded,
-                    &|_| !control.cancelled(),
+                    &|_| control.ready(),
                 )
                 .map_err(err)?;
             if bounded.remaining != 0 || !same_file(&s.meta, &file.metadata().map_err(err)?) {
                 return Err(err("Input changed during TAR creation"));
             }
+            member.finish();
         }
     }
     let output = writer.finish().map_err(err)?;
