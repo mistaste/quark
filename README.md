@@ -71,3 +71,13 @@ See [all Windows results and conditions](docs/benchmarks-windows.md) and [all ma
 Quark's own software is licensed under GNU GPL v3 only; see [LICENSE](LICENSE). Third-party code and materials retain their original licenses. Existing notices are in the applicable crate directories under `third-party-notices`. The committed Cargo lockfile is not itself a complete binary distribution notice bundle. Signed/distributable binary packaging and its complete dependency and asset notice audit are separate release gates.
 
 No automatic updater or production installer is included in this source preview.
+
+## Star History
+
+<a href="https://www.star-history.com/?repos=mistaste%2Fquark&type=date&legend=top-left">
+ <picture>
+   <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/chart?repos=mistaste/quark&type=date&theme=dark&legend=top-left" />
+   <source media="(prefers-color-scheme: light)" srcset="https://api.star-history.com/chart?repos=mistaste/quark&type=date&legend=top-left" />
+   <img alt="Star History Chart" src="https://api.star-history.com/chart?repos=mistaste/quark&type=date&legend=top-left" />
+ </picture>
+</a>
