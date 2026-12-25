@@ -294,9 +294,21 @@ fn write_search(
 }
 
 fn run(cmd: Command) -> Result<(), Box<dyn std::error::Error>> {
-    let control = std::sync::Arc::new(Control::default());
-    let signal_control = control.clone();
-    ctrlc::set_handler(move || signal_control.cancel())?;
+    #[cfg(target_os = "macos")]
+    let control = {
+        // This CLI runs exactly one command in a standalone process. Keep the
+        // SIGINT registration until exit, just like the existing CLI handler.
+        let cancel = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        signal_hook::flag::register(signal_hook::consts::SIGINT, cancel.clone())?;
+        std::sync::Arc::new(Control::from_cancel_flag(cancel))
+    };
+    #[cfg(not(target_os = "macos"))]
+    let control = {
+        let control = std::sync::Arc::new(Control::default());
+        let signal_control = control.clone();
+        ctrlc::set_handler(move || signal_control.cancel())?;
+        control
+    };
     match cmd {
         Command::Help => {
             print!("{HELP}\n{}", compressed_cli::HELP);

@@ -16,8 +16,9 @@ use std::{
     },
 };
 
-use unicode_casefold::UnicodeCaseFold;
 use unicode_normalization::UnicodeNormalization;
+
+mod unicode9_casefold;
 
 #[cfg(feature = "extraction-profile")]
 pub mod extraction_profile;
@@ -274,7 +275,7 @@ fn component_key(s: &str) -> Result<String, &'static str> {
     basic_component(s)?;
     let normalized: String = s.nfkc().collect();
     basic_component(&normalized)?;
-    let folded: String = normalized.case_fold().collect();
+    let folded = unicode9_casefold::fold(&normalized);
     let key: String = folded.nfkc().collect();
     basic_component(&key)?;
     Ok(key)

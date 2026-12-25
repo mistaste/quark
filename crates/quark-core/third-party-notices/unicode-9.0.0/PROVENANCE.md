@@ -1,0 +1,11 @@
+# Unicode 9.0.0 default full case-fold data
+
+The Quark lookup is independently authored. Its generated table contains the C and F mappings from the original Unicode Character Database data file, not code from unicode-casefold or caseless. The source data retains its own copyright/permission provenance.
+
+- CaseFolding.txt: official version-specific source https://www.unicode.org/Public/9.0.0/ucd/CaseFolding.txt, SHA-256 37d40cf8c2c35637f4a04e746814e1fc4eb764c272bed9238a87ee96a4866857. The file identifies Unicode, Inc.'s 2016 copyright and its authoritative terms URL.
+- ReadMe.txt: official final version-specific release metadata https://www.unicode.org/Public/9.0.0/ucd/ReadMe.txt, SHA-256 50daa3432617c1dfc6434256463b093afd958e1cb44bf5206d39ffccb1df65a1.
+- CURRENT-UNICODE-LICENSE.txt: retrieved current official text at https://www.unicode.org/license.txt, SHA-256 e7a93b009565cfce55919a381437ac4db883e9da2126fa28b91d12732bc53d96. The exact 2016 data and README both point to https://www.unicode.org/terms_of_use.html; the current redirected terms (https://www.unicode.org/copyright.html) identify the current Unicode data license unless specific permissions or restrictions apply. This retained notice is not represented as a historical 2016 copy. Current official Terms of Use sections 2.2 and 3.3 expressly cover computer data files under /Public/ and apply Unicode License v3 unless specific release-related terms say otherwise. The exact original Unicode 9.0.0 Annex #44 (2016-06-19, https://www.unicode.org/reports/tr44/tr44-18.html) directs UCD users to the same official Terms of Use, as do the exact data and final ReadMe. No alternate restriction is stated in those source references. Quark uses the official publicly hosted archived data retrieved now under that current grant, preserving its original 2016 notice and accompanying current permission notice. This is not a reconstruction of historical license text or a blanket legal conclusion.
+
+Reproduction (developer-only, no network or build integration): Python 3, run tools/generate_unicode9_casefold.py against this exact preserved data file; it verifies SHA before generation. Do not substitute newer Unicode versions because changing case folding changes archive path-conflict decisions.
+
+This is a private source-only candidate pending independent rights, source, native and release review.

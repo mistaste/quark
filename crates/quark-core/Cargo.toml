@@ -12,7 +12,6 @@ extraction-profile = []
 [dependencies]
 getrandom = "=0.3.4"
 unicode-normalization = "=0.1.24"
-unicode-casefold = "=0.2.0"
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
